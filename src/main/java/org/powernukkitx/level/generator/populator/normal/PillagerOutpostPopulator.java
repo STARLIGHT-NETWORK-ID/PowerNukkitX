@@ -8,6 +8,8 @@ import org.powernukkitx.block.BlockState;
 import org.powernukkitx.block.BlockWallBanner;
 import org.powernukkitx.blockentity.BlockEntityBanner;
 import org.powernukkitx.entity.Entity;
+import org.powernukkitx.entity.EntityID;
+import org.powernukkitx.entity.mob.EntityPillager;
 import org.powernukkitx.item.Item;
 import org.powernukkitx.level.Level;
 import org.powernukkitx.level.Position;
@@ -135,18 +137,10 @@ public class PillagerOutpostPopulator extends Populator implements PopulatorStru
             manager.merge(helper);
             fillBase(chunk, y, 0, 0, size.getX(), size.getZ());
             random.setSeed(level.getSeed() ^ Level.chunkHash(chunkX, chunkZ) ^ 0x5DEECE66DL);
-            if (random.nextBoolean()) {
-                structurePieces.add(this.tryPlaceFeatureWithBounds(level.getOrGenerateChunk(chunkX - 1, chunkZ - 1), random, manager));
-            }
-            if (random.nextBoolean()) {
-                structurePieces.add(this.tryPlaceFeatureWithBounds(level.getOrGenerateChunk(chunkX - 1, chunkZ + 1), random, manager));
-            }
-            if (random.nextBoolean()) {
-                structurePieces.add(this.tryPlaceFeatureWithBounds(level.getOrGenerateChunk(chunkX + 1, chunkZ - 1), random, manager));
-            }
-            if (random.nextBoolean()) {
-                structurePieces.add(this.tryPlaceFeatureWithBounds(level.getOrGenerateChunk(chunkX + 1, chunkZ + 1), random, manager));
-            }
+            tryPlaceAdjacentFeature(level, chunkX - 1, chunkZ - 1, random, manager, structurePieces);
+            tryPlaceAdjacentFeature(level, chunkX - 1, chunkZ + 1, random, manager, structurePieces);
+            tryPlaceAdjacentFeature(level, chunkX + 1, chunkZ - 1, random, manager, structurePieces);
+            tryPlaceAdjacentFeature(level, chunkX + 1, chunkZ + 1, random, manager, structurePieces);
             for(Block block1 : manager.getBlocks()) {
                 if(block1.isAir()) manager.unsetBlockStateAt(block1);
                 if(block1 instanceof BlockChest chest) {
@@ -165,8 +159,68 @@ public class PillagerOutpostPopulator extends Populator implements PopulatorStru
                     });
                 }
             }
+            int garrisonCount = 5 + random.nextInt(3);
+            int towerCenterX = vec.getFloorX() + size.getX() / 2;
+            int towerBaseY = vec.getFloorY();
+            int towerCenterZ = vec.getFloorZ() + size.getZ() / 2;
+            long garrisonSeed = level.getSeed() ^ Level.chunkHash(chunkX, chunkZ) ^ 0x6A09E667L;
+            manager.addHook(() -> spawnInitialGarrison(level, towerCenterX, towerBaseY, towerCenterZ, garrisonCount, garrisonSeed));
             StructureAabbVolumes.addDynamic(level, "minecraft:pillager_outpost", structurePieces);
             queueObject(chunk, manager);
+        }
+    }
+
+    private void tryPlaceAdjacentFeature(
+            Level level,
+            int chunkX,
+            int chunkZ,
+            RandomSourceProvider random,
+            BlockManager manager,
+            List<BoundingBox> structurePieces
+    ) {
+        if (!random.nextBoolean()) {
+            return;
+        }
+        IChunk adjacent;
+        if (level.getChunkLoaders(chunkX, chunkZ).length > 0 || level.isChunkGenerating(chunkX, chunkZ)) {
+            adjacent = level.getChunk(chunkX, chunkZ, false);
+            if (adjacent == null) {
+                return;
+            }
+        } else {
+            adjacent = level.getOrGenerateChunk(chunkX, chunkZ);
+        }
+        BoundingBox box = this.tryPlaceFeatureWithBounds(adjacent, random, manager);
+        if (box != null) {
+            structurePieces.add(box);
+        }
+    }
+
+    private static void spawnInitialGarrison(Level level, int centerX, int baseY, int centerZ, int count, long seed) {
+        NukkitRandom spawnRandom = new NukkitRandom((int) (seed ^ (seed >>> 32)));
+        for (int i = 0; i < count; i++) {
+            int offsetX = spawnRandom.nextBoundedInt(15) - 7;
+            int offsetZ = spawnRandom.nextBoundedInt(15) - 7;
+            int x = centerX + offsetX;
+            int z = centerZ + offsetZ;
+            int y = level.getHighestBlockAt(x, z) + 1;
+            if (y <= level.getMinHeight() + 1 || Math.abs(y - baseY) > 16) {
+                y = baseY + 1;
+            }
+            for (int dy = 0; dy < 3; dy++) {
+                if (!level.getBlock(x, y + dy, z).isSolid() && !level.getBlock(x, y + dy + 1, z).isSolid()) {
+                    y += dy;
+                    break;
+                }
+            }
+            Entity entity = Entity.createEntity(EntityID.PILLAGER, new Position(x + 0.5, y, z + 0.5, level));
+            if (entity instanceof EntityPillager pillager) {
+                if (i == 0) {
+                    pillager.setIllagerCaptain();
+                }
+                pillager.setPersistent(true);
+                pillager.spawnToAll();
+            }
         }
     }
 
@@ -226,30 +280,29 @@ public class PillagerOutpostPopulator extends Populator implements PopulatorStru
         int x = random.nextBoundedInt(16 - size.getX());
         int z = random.nextBoundedInt(16 - size.getZ());
         int y = chunk.getHeightMap(x, z) - 1;
+        if (y <= manager.getLevel().getMinHeight() + 1) {
+            return null;
+        }
 
         Position base = new Position((chunk.getX() << 4) + x, y, (chunk.getZ() << 4) + z, manager.getLevel());
         template.preparePlace(base, manager);
-        chunk.getLevel().getScheduler().scheduleDelayedTask(() -> {
-            switch (template.getName()) {
-                case "pillager_outpost/feature_cage1",
-                     "pillager_outpost/feature_cage2" -> {
-                    manager.addHook(() -> {
-                        Entity entity = Entity.createEntity(Entity.IRON_GOLEM, base.add(3.5,1,3.5));
-                        if (entity != null) {
-                            entity.spawnToAll();
-                        }
-                    });
+        switch (template.getName()) {
+            case "pillager_outpost/feature_cage1",
+                 "pillager_outpost/feature_cage2" -> manager.addHook(() -> {
+                Entity entity = Entity.createEntity(Entity.IRON_GOLEM, base.add(3.5, 1, 3.5));
+                if (entity != null) {
+                    entity.setPersistent(true);
+                    entity.spawnToAll();
                 }
-                case "pillager_outpost/feature_cage_with_allays" ->{
-                    manager.addHook(() -> {
-                        Entity entity = Entity.createEntity(Entity.ALLAY, base.add(4.5,2,4.5));
-                        if (entity != null) {
-                            entity.spawnToAll();
-                        }
-                    });
+            });
+            case "pillager_outpost/feature_cage_with_allays" -> manager.addHook(() -> {
+                Entity entity = Entity.createEntity(Entity.ALLAY, base.add(4.5, 2, 4.5));
+                if (entity != null) {
+                    entity.setPersistent(true);
+                    entity.spawnToAll();
                 }
-            }
-        }, 10);
+            });
+        }
         fillBase(chunk, y, x, z, size.getX(), size.getZ());
         return structureBounds(base, template);
     }

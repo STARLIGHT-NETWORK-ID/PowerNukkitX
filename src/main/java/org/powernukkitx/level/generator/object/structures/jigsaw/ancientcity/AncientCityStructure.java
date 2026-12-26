@@ -27,6 +27,7 @@ import org.powernukkitx.utils.random.Xoroshiro128;
 import java.util.List;
 
 import static org.powernukkitx.block.BlockID.CANDLE;
+import static org.powernukkitx.block.BlockID.CHISELED_SOULSHALE;
 import static org.powernukkitx.block.BlockID.PACKED_ICE;
 import static org.powernukkitx.block.BlockID.SCULK;
 import static org.powernukkitx.block.BlockID.SCULK_CATALYST;
@@ -249,7 +250,8 @@ public class AncientCityStructure extends JigsawStructure {
                     item(Item.BOOK, 3, 10, 5),
                     item(Item.BONE, 1, 15, 5),
                     item(SOUL_TORCH, 1, 15, 5),
-                    item(Item.COAL, 6, 15, 7)
+                    item(Item.COAL, 6, 15, 7),
+                    item(CHISELED_SOULSHALE, 1, 1, 3)
             );
             primaryWeight = totalWeight(primaryPool);
 

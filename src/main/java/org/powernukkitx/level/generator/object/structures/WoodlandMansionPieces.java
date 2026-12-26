@@ -179,7 +179,15 @@ public final class WoodlandMansionPieces {
 
         for (MobSpawn spawn : mobSpawns) {
             BlockVector3 pos = spawn.position();
-            Entity entity = Entity.createEntity(spawn.entityId(), new Position(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, level));
+            int spawnY = pos.getY();
+            for (int dy = 0; dy < 3; dy++) {
+                if (!level.getBlock(pos.getX(), spawnY + dy, pos.getZ()).isSolid()
+                        && !level.getBlock(pos.getX(), spawnY + dy + 1, pos.getZ()).isSolid()) {
+                    spawnY += dy;
+                    break;
+                }
+            }
+            Entity entity = Entity.createEntity(spawn.entityId(), new Position(pos.getX() + 0.5, spawnY, pos.getZ() + 0.5, level));
             if (entity != null) {
                 entity.setPersistent(true);
                 entity.spawnToAll();
@@ -242,10 +250,24 @@ public final class WoodlandMansionPieces {
 
     private static MobSpawnPlan getMobSpawnPlan(String templateName) {
         return switch (templateName) {
-            case "1x2_a1", "1x2_a3", "1x2_a8", "1x2_a9", "1x2_b1", "1x2_b2", "1x2_b3", "2x2_a2" ->
+            case "1x1_a1", "1x1_a3", "1x1_a4", "1x1_a5",
+                 "1x1_b1", "1x1_b2", "1x1_b3", "1x1_b5",
+                 "1x1_as1", "1x1_as3",
+                 "1x2_a1", "1x2_a3", "1x2_a4", "1x2_a5", "1x2_a7", "1x2_a8", "1x2_a9",
+                 "1x2_b1", "1x2_b2", "1x2_b3", "1x2_b4", "1x2_b5",
+                 "1x2_c1", "1x2_c2", "1x2_c3",
+                 "1x2_d1", "1x2_d2", "1x2_d4",
+                 "1x2_s1", "1x2_s2", "1x2_se1",
+                 "2x2_a2" ->
                     new MobSpawnPlan(0, 1, 0);
-            case "1x2_a2", "1x2_d3", "2x2_b1", "2x2_b2", "2x2_b4" -> new MobSpawnPlan(1, 2, 0);
-            case "2x2_a1" -> new MobSpawnPlan(0, 1, 3);
+            case "1x1_b4", "1x2_a6", "1x2_c4", "1x2_d5" ->
+                    new MobSpawnPlan(1, 1, 0);
+            case "1x2_a2", "1x2_d3", "2x2_a3", "2x2_b1", "2x2_b2", "2x2_b3", "2x2_b4", "2x2_s1" ->
+                    new MobSpawnPlan(1, 2, 0);
+            case "2x2_a1" ->
+                    new MobSpawnPlan(0, 1, 3);
+            case "2x2_a4", "2x2_b5" ->
+                    new MobSpawnPlan(0, 2, 2);
             default -> null;
         };
     }
