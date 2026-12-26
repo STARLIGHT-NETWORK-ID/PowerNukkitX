@@ -292,7 +292,7 @@ public final class Beardifier {
                         }
                         double contribution = getContribution(dx, dy, dz, y - groundY) * 0.8;
                         if (contribution < -carveThreshold) {
-                            Block current = helper.getBlockIfCachedOrLoaded(x, y, z);
+                            Block current = getAbsoluteBlock(helper, x, y, z);
                             if (isCarvableTerrain(current)) {
                                 setAbsolute(helper, x, y, z, BlockAir.STATE);
                                 lowestCarvedY = Math.min(lowestCarvedY, y);
@@ -309,7 +309,7 @@ public final class Beardifier {
                             if (originalStructureBlocks.contains(packPos(x, y, z))) {
                                 break;
                             }
-                            Block above = helper.getBlockIfCachedOrLoaded(x, y, z);
+                            Block above = getAbsoluteBlock(helper, x, y, z);
                             if (isCarvableTerrain(above)) {
                                 setAbsolute(helper, x, y, z, BlockAir.STATE);
                                 lowestCarvedY = Math.min(lowestCarvedY, y);
@@ -320,7 +320,7 @@ public final class Beardifier {
                     if (materials != null && lowestCarvedY != Integer.MAX_VALUE) {
                         int floorY = lowestCarvedY - 1;
                         if (floorY >= minHeight && !originalStructureBlocks.contains(packPos(x, floorY, z))) {
-                            Block floor = helper.getBlockIfCachedOrLoaded(x, floorY, z);
+                            Block floor = getAbsoluteBlock(helper, x, floorY, z);
                             String fid = floor == null ? null : floor.getId();
                             if (BlockID.DIRT.equals(fid) || BlockID.COARSE_DIRT.equals(fid)) {
                                 setAbsolute(helper, x, floorY, z, materials.top());
@@ -330,6 +330,13 @@ public final class Beardifier {
                 }
             }
         }
+    }
+
+    private static Block getAbsoluteBlock(StructureHelper helper, int x, int y, int z) {
+        if (helper.isCached(new BlockVector3(x, y, z))) {
+            return helper.getCachedBlock(x, y, z);
+        }
+        return helper.getLevel().getBlock(x, y, z);
     }
 
     private static boolean isCarvableTerrain(Block block) {
