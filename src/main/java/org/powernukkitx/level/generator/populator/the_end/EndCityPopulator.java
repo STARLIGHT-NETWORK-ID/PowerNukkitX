@@ -1,6 +1,7 @@
 package org.powernukkitx.level.generator.populator.the_end;
 
 import org.cloudburstmc.protocol.bedrock.data.payload.structure.Rotation;
+import org.powernukkitx.block.BlockID;
 import org.powernukkitx.level.Level;
 import org.powernukkitx.level.format.IChunk;
 import org.powernukkitx.level.generator.ChunkGenerateContext;
@@ -21,7 +22,7 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
     private static final int SPACING = 20;
     private static final int SEPARATION = 11;
     private static final int PLACEMENT_SALT = 0x009E7F71;
-    private static final StructurePlacement PLACEMENT = new StructureRandomSpreadPlacement(StructurePlacement.PlacementSettings.builder()
+    public static final StructurePlacement PLACEMENT = new StructureRandomSpreadPlacement(StructurePlacement.PlacementSettings.builder()
             .salt(PLACEMENT_SALT)
             .minDistance(SEPARATION)
             .maxDistance(SPACING)
@@ -47,7 +48,7 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
         int rotationSeed = chunkZ * PLACEMENT_SALT + chunkX;
         Rotation rotation = Rotation.from(new BedrockRandom(rotationSeed).nextBoundedInt(4));
         BlockVector3 origin = getStartPosition(chunk, rotation);
-        if (origin.getY() < 60) {
+        if (origin == null || origin.getY() < 48) {
             return;
         }
 
@@ -74,7 +75,9 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
                             postPlacement.shulkerMarkers(),
                             new Xoroshiro128(level.getSeed() ^ Level.chunkHash(chunkX, chunkZ)));
                 });
-                queueObject(chunk, manager);
+        }
+        if (!manager.getBlocks().isEmpty()) {
+            queueObject(chunk, manager);
         }
     }
 
@@ -82,6 +85,7 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
         int startX = (chunk.getX() << 4) + 8;
         int startZ = (chunk.getZ() << 4) + 8;
         int minY = Integer.MAX_VALUE;
+        int solidCount = 0;
 
         for (int dx = 0; dx < 5; dx++) {
             for (int dz = 0; dz < 5; dz++) {
@@ -97,10 +101,19 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
                     case ROTATE_270 -> 4 - dx;
                     default -> dz;
                 };
-                minY = Math.min(minY, chunk.getHeightMap(sampleX + 7, sampleZ + 7) - 1);
+                int lx = sampleX + 7;
+                int lz = sampleZ + 7;
+                int y = chunk.getHeightMap(lx, lz) - 1;
+                if (y >= 48 && BlockID.END_STONE.equals(chunk.getBlockState(lx, y, lz).getIdentifier())) {
+                    solidCount++;
+                }
+                minY = Math.min(minY, y);
             }
         }
 
+        if (solidCount < 15) {
+            return null;
+        }
         return new BlockVector3(startX, minY, startZ);
     }
 

@@ -17,6 +17,7 @@ import org.powernukkitx.level.generator.populator.nether.NetherFortressPopulator
 import org.powernukkitx.level.generator.populator.nether.soulsand_valley.NetherFossilPopulator;
 import org.powernukkitx.level.generator.populator.normal.*;
 import org.powernukkitx.level.generator.populator.placement.StructurePlacement;
+import org.powernukkitx.level.generator.populator.the_end.EndCityPopulator;
 import org.powernukkitx.math.ChunkVector2;
 import org.powernukkitx.math.Vector3;
 import org.powernukkitx.registry.Registries;
@@ -33,6 +34,8 @@ public class LocateCommand extends VanillaCommand {
     private static final int SEARCH_SPIRAL = 0;
     private static final int SEARCH_X_AXIS = 1;
     private static final int BIOME_SAMPLE_STEP = 16;
+    private static final int BIOME_LARGE_SEARCH_STEP = 32;
+    private static final int DEFAULT_BIOME_SEARCH_RADIUS = 6400;
     private static final int CAVE_BIOME_DEPTH = 26;
     private static final int DEEP_DARK_BIOME_DEPTH = 127;
 
@@ -42,7 +45,7 @@ public class LocateCommand extends VanillaCommand {
         this.commandParameters.clear();
         this.commandParameters.put("structure", new CommandParameter[]{
                 CommandParameter.newEnum("mode", new CommandEnum("LocateModeStructure", "structure")),
-                CommandParameter.newEnum("structures", new String[]{"woodland_mansion", "desert_pyramid", "igloo", "jungle_temple", "ocean_monument", "ocean_ruin", "pillager_outpost", "shipwreck", "stronghold", "swamp_hut", "trail_ruins", "trial_chambers", "village", "ruined_portal", "ancient_city", "bastion_remnant", "nether_fortress", "nether_fossil"}),
+                CommandParameter.newEnum("structures", new String[]{"woodland_mansion", "desert_pyramid", "igloo", "jungle_temple", "ocean_monument", "ocean_ruin", "pillager_outpost", "shipwreck", "stronghold", "swamp_hut", "trail_ruins", "trial_chambers", "village", "ruined_portal", "ancient_city", "bastion_remnant", "nether_fortress", "nether_fossil", "end_city"}),
                 CommandParameter.newEnum("teleport", true, CommandEnum.ENUM_BOOLEAN),
                 CommandParameter.newType("radius", true, CommandParamType.INT)
         });
@@ -75,6 +78,7 @@ public class LocateCommand extends VanillaCommand {
                 int dimension = pos.getLevel().getDimension();
                 boolean overworld = dimension == Level.DIMENSION_OVERWORLD;
                 boolean nether = dimension == Level.DIMENSION_NETHER;
+                boolean theEnd = dimension == Level.DIMENSION_THE_END;
                 StructurePlacement placement = switch (structure) {
                     case "woodland_mansion" -> overworld ? WoodlandMansionPopulator.PLACEMENT : null;
                     case "desert_pyramid" -> overworld ? DesertPyramidPopulator.PLACEMENT : null;
@@ -94,6 +98,7 @@ public class LocateCommand extends VanillaCommand {
                     case "bastion_remnant" -> nether ? BastionRemnantPopulator.PLACEMENT : null;
                     case "nether_fortress" -> nether ? NetherFortressPopulator.PLACEMENT : null;
                     case "nether_fossil" -> nether ? NetherFossilPopulator.PLACEMENT : null;
+                    case "end_city" -> theEnd ? EndCityPopulator.PLACEMENT : null;
                     default -> null;
                 };
                 if (placement == null) {
@@ -124,7 +129,7 @@ public class LocateCommand extends VanillaCommand {
                 int biomeId = Registries.BIOME.getBiomeId(name);
                 Vector3 found = null;
                 Location pos = sender.getLocation();
-                int maxRadius = 1000;
+                int maxRadius = DEFAULT_BIOME_SEARCH_RADIUS;
                 if(list.hasResult(3)) {
                     maxRadius = list.getResult(3);
                 }
@@ -182,7 +187,8 @@ public class LocateCommand extends VanillaCommand {
 
     private Vector3 findBiomeSpiral(Position pos, int biomeId, int maxRadiusBlocks) {
         int radius = Math.max(0, maxRadiusBlocks);
-        int sampleRadius = (int) (((long) radius + BIOME_SAMPLE_STEP - 1L) / BIOME_SAMPLE_STEP);
+        int step = radius > 2000 ? BIOME_LARGE_SEARCH_STEP : BIOME_SAMPLE_STEP;
+        int sampleRadius = (int) (((long) radius + step - 1L) / step);
         int centerX = pos.getFloorX();
         int centerZ = pos.getFloorZ();
         long maxDistanceSq = (long) radius * radius;
@@ -191,27 +197,35 @@ public class LocateCommand extends VanillaCommand {
         int nearestZ = 0;
         boolean found = false;
 
-        for (int dx = -sampleRadius; dx <= sampleRadius; dx++) {
-            int x = centerX + dx * BIOME_SAMPLE_STEP;
-            long blockDx = (long) x - centerX;
+        for (int ring = 0; ring <= sampleRadius; ring++) {
+            long minRingDist = (long) ring * step;
+            if (found && minRingDist * minRingDist > nearestDistanceSq) {
+                break;
+            }
+            for (int dx = -ring; dx <= ring; dx++) {
+                int x = centerX + dx * step;
+                long blockDx = (long) x - centerX;
+                boolean edgeX = dx == -ring || dx == ring;
+                int dzStep = edgeX ? 1 : (ring == 0 ? 1 : ring * 2);
 
-            for (int dz = -sampleRadius; dz <= sampleRadius; dz++) {
-                int z = centerZ + dz * BIOME_SAMPLE_STEP;
-                long blockDz = (long) z - centerZ;
-                long distanceSq = blockDx * blockDx + blockDz * blockDz;
+                for (int dz = -ring; dz <= ring; dz += dzStep) {
+                    int z = centerZ + dz * step;
+                    long blockDz = (long) z - centerZ;
+                    long distanceSq = blockDx * blockDx + blockDz * blockDz;
 
-                if (distanceSq > maxDistanceSq || distanceSq > nearestDistanceSq) {
-                    continue;
-                }
-                if (!columnCanContainBiome(pos, biomeId, x, z)) {
-                    continue;
-                }
-                if (!found || distanceSq < nearestDistanceSq
-                        || (distanceSq == nearestDistanceSq && (x < nearestX || (x == nearestX && z < nearestZ)))) {
-                    found = true;
-                    nearestDistanceSq = distanceSq;
-                    nearestX = x;
-                    nearestZ = z;
+                    if (distanceSq > maxDistanceSq || distanceSq > nearestDistanceSq) {
+                        continue;
+                    }
+                    if (!columnCanContainBiome(pos, biomeId, x, z)) {
+                        continue;
+                    }
+                    if (!found || distanceSq < nearestDistanceSq
+                            || (distanceSq == nearestDistanceSq && (x < nearestX || (x == nearestX && z < nearestZ)))) {
+                        found = true;
+                        nearestDistanceSq = distanceSq;
+                        nearestX = x;
+                        nearestZ = z;
+                    }
                 }
             }
         }
@@ -221,10 +235,11 @@ public class LocateCommand extends VanillaCommand {
 
     private Vector3 findBiomePosition(Position pos, int maxRadiusBlocks, int biomeId) {
         int radius = Math.max(0, maxRadiusBlocks);
+        int step = radius > 2000 ? BIOME_LARGE_SEARCH_STEP : BIOME_SAMPLE_STEP;
         int centerX = pos.getFloorX();
         int centerZ = pos.getFloorZ();
 
-        for (int offset = 0; offset <= radius; offset += BIOME_SAMPLE_STEP) {
+        for (int offset = 0; offset <= radius; offset += step) {
             int x = centerX + offset;
             if (columnCanContainBiome(pos, biomeId, x, centerZ)) {
                 return resolveBiomePosition(pos, biomeId, x, centerZ);

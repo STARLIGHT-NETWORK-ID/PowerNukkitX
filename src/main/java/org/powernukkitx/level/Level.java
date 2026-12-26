@@ -8219,7 +8219,7 @@ public class Level implements Metadatable, LiquidUpdateAccess {
 
             for (int height = 0; height < innerHeight; height++) {
                 for (int width = 0; width < innerWidth; width++) {
-                    this.setBlock(new Vector3(scanX - width, scanY + height, scanZ), Block.get(BlockID.PORTAL).setPropertyValue(CommonBlockProperties.PORTAL_AXIS, PortalAxis.X));
+                    this.setBlock(new Vector3(scanX - width, scanY + height, scanZ), Block.get(BlockID.PORTAL).setPropertyValue(CommonBlockProperties.PORTAL_AXIS, PortalAxis.X), true, false);
                 }
             }
 
@@ -8313,7 +8313,7 @@ public class Level implements Metadatable, LiquidUpdateAccess {
 
             for (int height = 0; height < innerHeight; height++) {
                 for (int width = 0; width < innerWidth; width++) {
-                    this.setBlock(new Vector3(scanX, scanY + height, scanZ - width), Block.get(BlockID.PORTAL).setPropertyValue(CommonBlockProperties.PORTAL_AXIS, PortalAxis.Z));
+                    this.setBlock(new Vector3(scanX, scanY + height, scanZ - width), Block.get(BlockID.PORTAL).setPropertyValue(CommonBlockProperties.PORTAL_AXIS, PortalAxis.Z), true, false);
                 }
             }
 
