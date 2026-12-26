@@ -1651,6 +1651,15 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         this.adventureSettings.init(nbt);
 
         Level level = this.pnxExtraNbt.containsString("Level") ? this.server.getLevelByName(this.pnxExtraNbt.getString("Level")) : null;
+        if (level == null && nbt.contains("DimensionId")) {
+            int savedDim = nbt.getInt("DimensionId");
+            for (Level candidate : this.server.getLevels().values()) {
+                if (candidate != null && candidate.getDimension() == savedDim) {
+                    level = candidate;
+                    break;
+                }
+            }
+        }
 
         if (level == null) {
             level = this.server.getDefaultLevel();
@@ -5010,6 +5019,13 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     public void saveNBT() {
         this.updatePersistentPlayerAttributes();
         super.saveNBT();
+        if (this.level != null && this.level.getProvider() != null) {
+            this.nbt.putInt("DimensionId", this.level.getDimension());
+            if (!this.level.getName().equals(this.pnxExtraNbt.getString("Level"))) {
+                this.pnxExtraNbt.putString("Level", this.level.getName());
+                this.pnxExtraDirty = true;
+            }
+        }
         this.nbt.putLong("UniqueID", this.uniqueIdLong());
         this.nbt.putBoolean("HasSeenCredits", this.hasSeenCredits);
         this.wardenWarningData.save(this.nbt);
