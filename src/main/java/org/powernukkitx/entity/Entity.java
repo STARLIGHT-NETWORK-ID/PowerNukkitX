@@ -6080,27 +6080,12 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
                     if (!ev.isCancelled() && (level.getDimension() == Level.DIMENSION_OVERWORLD || level.getDimension() == Level.DIMENSION_THE_END)) {
                         final Position newPos = PortalHelper.convertPosBetweenEndAndOverworld(this, ev.getDestinationLevel());
                         if (newPos != null) {
+                            newPos.getLevel().loadChunk(newPos.getChunkX(), newPos.getChunkZ(), true);
                             if (newPos.getLevel().getDimension() == Level.DIMENSION_THE_END) {
-                                if (teleport(newPos.add(0.5, 1, 0.5), PlayerTeleportEvent.TeleportCause.END_PORTAL)) {
-                                    newPos.getLevel().getScheduler().scheduleDelayedTask(new Task() {
-                                        @Override
-                                        public void onRun(int currentTick) {
-                                            // Ensure chunks are loaded and generated before spawning player
-                                            teleport(newPos.add(0.5, 1, 0.5), PlayerTeleportEvent.TeleportCause.END_PORTAL);
-                                            BlockEndPortal.spawnObsidianPlatform(newPos);
-                                        }
-                                    }, 5);
-                                }
+                                BlockEndPortal.spawnObsidianPlatform(newPos);
+                                teleport(newPos.add(0.5, 1, 0.5), PlayerTeleportEvent.TeleportCause.END_PORTAL);
                             } else {
-                                if (teleport(newPos, PlayerTeleportEvent.TeleportCause.END_PORTAL)) {
-                                    newPos.getLevel().getScheduler().scheduleDelayedTask(new Task() {
-                                        @Override
-                                        public void onRun(int currentTick) {
-                                            // Ensure chunks are loaded and generated before spawning player
-                                            teleport(newPos, PlayerTeleportEvent.TeleportCause.END_PORTAL);
-                                        }
-                                    }, 5);
-                                }
+                                teleport(newPos, PlayerTeleportEvent.TeleportCause.END_PORTAL);
                             }
                         } else {
                             getServer().getLogger().warning("Failed to convert position between End and Overworld for portal teleport.");
