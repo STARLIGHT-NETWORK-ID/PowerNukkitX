@@ -6,6 +6,9 @@ import org.powernukkitx.entity.EntitySwimmable;
 import org.powernukkitx.entity.mob.EntityMob;
 import org.powernukkitx.entity.mob.EntityPillager;
 import org.powernukkitx.entity.passive.EntityAnimal;
+import org.powernukkitx.entity.passive.EntityBat;
+import org.powernukkitx.entity.passive.EntityBee;
+import org.powernukkitx.entity.passive.EntityCat;
 import org.powernukkitx.level.Level;
 import lombok.AllArgsConstructor;
 import org.powernukkitx.math.NukkitMath;
@@ -38,7 +41,7 @@ public class ConditionPopulationControl extends Condition {
                 Map<Long, Entity> entities = level.getChunkEntities(chunkX + x, chunkZ + z, false);
                 if (entities.isEmpty()) continue;
                 for(Entity entity : entities.values()) {
-                    if(category.superClass.isAssignableFrom(entity.getClass())
+                    if (category.matches(entity)
                             && (entity.getFloorY() >= SEA_LEVEL - 2) == surface
                             && ++entityDensity >= densityCap) {
                         return false;
@@ -57,8 +60,8 @@ public class ConditionPopulationControl extends Condition {
                 {2, 0, 2}
         }),
         ANIMAL(EntityAnimal.class, new int[][]{
-                {4, 0, 4},
-                {0, 4, 0}
+                {10, 0, 10},
+                {0, 6, 0}
         }),
         MONSTER(EntityMob.class, new int[][]{
                 {8, 0, 10},
@@ -75,5 +78,20 @@ public class ConditionPopulationControl extends Condition {
 
         protected Class<?> superClass;
         protected int[][] densityCap;
+
+        boolean matches(Entity entity) {
+            if (!superClass.isAssignableFrom(entity.getClass())) {
+                return false;
+            }
+            if (this == ANIMAL) {
+                // Exclude aquatic mobs, bats, bees, and village cats so rivers/hives/villages
+                // never starve wild land animal spawning across the 9x9 chunk window.
+                return !(entity instanceof EntitySwimmable)
+                        && !(entity instanceof EntityBat)
+                        && !(entity instanceof EntityBee)
+                        && !(entity instanceof EntityCat);
+            }
+            return true;
+        }
     }
 }

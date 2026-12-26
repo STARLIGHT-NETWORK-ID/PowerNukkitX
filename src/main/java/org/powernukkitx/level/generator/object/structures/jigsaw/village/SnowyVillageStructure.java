@@ -1,9 +1,15 @@
 package org.powernukkitx.level.generator.object.structures.jigsaw.village;
 
+import org.powernukkitx.entity.passive.EntityVillagerV2;
 import org.powernukkitx.level.generator.object.RandomizableContainer;
 import org.powernukkitx.level.generator.object.structures.jigsaw.pool.StructurePool;
 import org.powernukkitx.level.generator.object.structures.jigsaw.pool.StructurePoolCollection;
 public class SnowyVillageStructure extends VillageStructure {
+
+    @Override
+    protected EntityVillagerV2.Clothing getVillageClothing() {
+        return EntityVillagerV2.Clothing.SNOW;
+    }
 
     @Override
     protected RandomizableContainer resolveVillageChestLoot(String structureName) {

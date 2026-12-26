@@ -1356,8 +1356,8 @@ public class Chunk implements IChunk {
 
         // Spawning
         if (Utils.rand(0, 4) == 0 && spawnedEntities.size() < Server.getInstance().getSettings().chunkSettings().spawnLimit()) {
-            int x = Utils.rand(0, 16);
-            int z = Utils.rand(0, 16);
+            int x = Utils.rand(0, 15);
+            int z = Utils.rand(0, 15);
             int chunkX = getX(), chunkZ = getZ();
             int absX = (chunkX << 4) + x;
             int absZ = (chunkZ << 4) + z;
@@ -1422,7 +1422,13 @@ public class Chunk implements IChunk {
                         if (entity != null) {
                             spawnedEntityCount++;
                             entity.getNbt().putString("SpawnReason", "NATURAL");
-                            entity.despawnable = true;
+                            if (entity instanceof org.powernukkitx.entity.passive.EntityAnimal
+                                    && !(entity instanceof org.powernukkitx.entity.EntitySwimmable)
+                                    && !(entity instanceof org.powernukkitx.entity.passive.EntityBat)) {
+                                entity.setPersistent(true);
+                            } else {
+                                entity.despawnable = true;
+                            }
                             entity.spawnToAll();
                         }
                     }

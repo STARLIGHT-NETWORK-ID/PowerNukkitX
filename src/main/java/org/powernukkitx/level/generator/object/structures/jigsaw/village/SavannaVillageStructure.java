@@ -7,6 +7,7 @@ import org.powernukkitx.block.BlockStandingBanner;
 import org.powernukkitx.block.BlockUnknown;
 import org.powernukkitx.blockentity.BlockEntityBanner;
 import org.powernukkitx.entity.Entity;
+import org.powernukkitx.entity.passive.EntityVillagerV2;
 import org.powernukkitx.level.Level;
 import org.powernukkitx.level.Position;
 import org.powernukkitx.level.generator.object.RandomizableContainer;
@@ -20,6 +21,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class SavannaVillageStructure extends VillageStructure {
+
+    @Override
+    protected EntityVillagerV2.Clothing getVillageClothing() {
+        return EntityVillagerV2.Clothing.SAVANNA;
+    }
 
     @Override
     protected RandomizableContainer resolveVillageChestLoot(String structureName) {

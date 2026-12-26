@@ -1,10 +1,16 @@
 package org.powernukkitx.level.generator.object.structures.jigsaw.village;
 
+import org.powernukkitx.entity.passive.EntityVillagerV2;
 import org.powernukkitx.level.generator.object.RandomizableContainer;
 import org.powernukkitx.level.generator.object.structures.jigsaw.pool.StructurePool;
 import org.powernukkitx.level.generator.object.structures.jigsaw.pool.StructurePoolCollection;
 
 public class DesertVillageStructure extends VillageStructure {
+
+    @Override
+    protected EntityVillagerV2.Clothing getVillageClothing() {
+        return EntityVillagerV2.Clothing.DESERT;
+    }
 
     @Override
     protected RandomizableContainer resolveVillageChestLoot(String structureName) {
@@ -183,6 +189,8 @@ public class DesertVillageStructure extends VillageStructure {
                 entry("village/desert/zombie/villagers/nitwit", 1),
                 entry("village/desert/zombie/villagers/unemployed", 10)
         ));
+
+        registerCommonPools(COLLECTION);
     }
 
     private static StructurePool pool(String name, StructurePool.Entry... entries) {

@@ -13,6 +13,7 @@ import org.powernukkitx.level.generator.feature.FeaturePlacementPass;
 import org.powernukkitx.level.generator.feature.placement.vegetation.LeafLitterPlacementFeature;
 import org.powernukkitx.level.generator.object.GenerationLiquidUpdateAccess;
 import org.powernukkitx.level.generator.object.GeneratorRoot;
+import org.powernukkitx.level.generator.populator.normal.OverworldAnimalHerdSpawner;
 import org.powernukkitx.registry.Registries;
 import org.powernukkitx.tags.BiomeTags;
 import it.unimi.dsi.fastutil.Pair;
@@ -112,6 +113,7 @@ public class NormalChunkFeatureStage extends GenerateStage {
 
         root.applySubChunkUpdate();
         generationUpdates.drainToRuntime(context.getLevel());
+        OverworldAnimalHerdSpawner.populateChunk(context);
     }
 
     private static void schedulePerimeterWaterUpdates(IChunk chunk, GeneratorRoot root) {

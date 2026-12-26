@@ -267,14 +267,21 @@ public class EntitySheep extends EntityAnimal implements EntityWalkable, EntityS
 
     private int randomColor() {
         ThreadLocalRandom random = ThreadLocalRandom.current();
-        double rand = random.nextDouble(1, 100);
+        double rand = random.nextDouble(0.0, 100.0);
 
-        if (rand <= 0.164) {
+        if (rand < 0.164) {
             return DyeColor.PINK.getWoolData();
         }
-
-        if (rand <= 15) {
-            return random.nextBoolean() ? DyeColor.BLACK.getWoolData() : random.nextBoolean() ? DyeColor.GRAY.getWoolData() : DyeColor.LIGHT_GRAY.getWoolData();
+        if (rand < 3.164) {
+            return DyeColor.BROWN.getWoolData();
+        }
+        if (rand < 18.164) {
+            int pick = random.nextInt(3);
+            return switch (pick) {
+                case 0 -> DyeColor.BLACK.getWoolData();
+                case 1 -> DyeColor.GRAY.getWoolData();
+                default -> DyeColor.LIGHT_GRAY.getWoolData();
+            };
         }
 
         return DyeColor.WHITE.getWoolData();

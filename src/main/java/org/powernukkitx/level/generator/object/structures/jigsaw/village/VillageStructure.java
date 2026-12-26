@@ -3,16 +3,24 @@ package org.powernukkitx.level.generator.object.structures.jigsaw.village;
 import org.powernukkitx.block.Block;
 import org.powernukkitx.block.BlockAir;
 import org.powernukkitx.block.BlockChest;
+import org.powernukkitx.block.BlockDirt;
 import org.powernukkitx.block.BlockID;
 import org.powernukkitx.block.BlockFlowingWater;
 import org.powernukkitx.block.BlockJigsaw;
+import org.powernukkitx.block.BlockLeaves;
+import org.powernukkitx.block.BlockOakLeaves;
+import org.powernukkitx.block.BlockOakLog;
 import org.powernukkitx.block.BlockSnow;
 import org.powernukkitx.block.BlockSnowLayer;
+import org.powernukkitx.block.BlockState;
 import org.powernukkitx.block.BlockUnknown;
+import org.powernukkitx.block.property.CommonBlockProperties;
 import org.powernukkitx.blockentity.BlockEntity;
 import org.powernukkitx.blockentity.BlockEntityChest;
 import org.powernukkitx.entity.Entity;
 import org.powernukkitx.entity.EntityID;
+import org.powernukkitx.entity.passive.EntityCat;
+import org.powernukkitx.entity.passive.EntitySheep;
 import org.powernukkitx.entity.passive.EntityVillagerV2;
 import org.powernukkitx.inventory.Inventory;
 import org.powernukkitx.item.Item;
@@ -24,19 +32,24 @@ import org.powernukkitx.level.format.IChunk;
 import org.powernukkitx.level.generator.ChunkGenerationState;
 import org.powernukkitx.level.generator.biome.OverworldBiomePicker;
 import org.powernukkitx.level.generator.object.BlockManager;
+import org.powernukkitx.level.generator.object.ObjectSavannaTree;
 import org.powernukkitx.level.generator.object.RandomizableContainer;
 import org.powernukkitx.level.generator.object.structures.StructureHelper;
 import org.powernukkitx.level.generator.object.structures.jigsaw.Beardifier;
 import org.powernukkitx.level.generator.object.structures.jigsaw.JigsawStructure;
+import org.powernukkitx.level.generator.object.structures.jigsaw.pool.StructurePool;
+import org.powernukkitx.level.generator.object.structures.jigsaw.pool.StructurePoolCollection;
 import org.powernukkitx.level.generator.object.structures.utils.BoundingBox;
 import org.powernukkitx.level.generator.holder.NormalObjectHolder;
 import org.powernukkitx.level.generator.noise.minecraft.noise.NormalNoise;
 import org.powernukkitx.level.structure.PNXStructure;
+import org.powernukkitx.math.BlockFace;
 import org.powernukkitx.math.BlockVector3;
 import org.powernukkitx.math.Vector3;
 import org.powernukkitx.nbt.tag.CompoundTag;
 import org.powernukkitx.nbt.tag.ListTag;
 import org.powernukkitx.registry.Registries;
+import org.powernukkitx.utils.DyeColor;
 import org.powernukkitx.utils.random.RandomSourceProvider;
 import org.powernukkitx.utils.random.Xoroshiro128;
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
@@ -67,8 +80,70 @@ public abstract class VillageStructure extends JigsawStructure {
             ThreadLocal.withInitial(HashMap::new);
     private static final ThreadLocal<List<VillageMobSpawn>> PENDING_VILLAGE_MOBS =
             ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<List<VillageTreeSpawn>> PENDING_VILLAGE_TREES =
+            ThreadLocal.withInitial(ArrayList::new);
 
-    private record VillageMobSpawn(String entityId, int x, int y, int z, boolean baby, boolean nitwit, boolean persistent) {
+    private record VillageMobSpawn(String entityId, int x, int y, int z, boolean baby, boolean nitwit, boolean persistent, int variant) {
+    }
+
+    private record VillageTreeSpawn(int x, int y, int z, boolean acacia) {
+    }
+
+    protected static void registerCommonPools(StructurePoolCollection collection) {
+        collection.put("village/common/animals", new StructurePool(
+                "village/common/animals",
+                new StructurePool.Entry("village/common/animals/cows_1", 7),
+                new StructurePool.Entry("village/common/animals/pigs_1", 7),
+                new StructurePool.Entry("village/common/animals/horses_1", 1),
+                new StructurePool.Entry("village/common/animals/horses_2", 1),
+                new StructurePool.Entry("village/common/animals/horses_3", 1),
+                new StructurePool.Entry("village/common/animals/horses_4", 1),
+                new StructurePool.Entry("village/common/animals/horses_5", 1),
+                new StructurePool.Entry("village/common/animals/sheep_1", 1),
+                new StructurePool.Entry("village/common/animals/sheep_2", 1)
+        ));
+
+        collection.put("village/common/sheep", new StructurePool(
+                "village/common/sheep",
+                new StructurePool.Entry("village/common/animals/sheep_1", 1),
+                new StructurePool.Entry("village/common/animals/sheep_2", 1)
+        ));
+
+        collection.put("village/common/cats", new StructurePool(
+                "village/common/cats",
+                new StructurePool.Entry("village/common/animals/cat_black", 1),
+                new StructurePool.Entry("village/common/animals/cat_british", 1),
+                new StructurePool.Entry("village/common/animals/cat_calico", 1),
+                new StructurePool.Entry("village/common/animals/cat_persian", 1),
+                new StructurePool.Entry("village/common/animals/cat_ragdoll", 1),
+                new StructurePool.Entry("village/common/animals/cat_red", 1),
+                new StructurePool.Entry("village/common/animals/cat_siamese", 1),
+                new StructurePool.Entry("village/common/animals/cat_tabby", 1),
+                new StructurePool.Entry("village/common/animals/cat_white", 1),
+                new StructurePool.Entry("village/common/animals/cat_jellie", 1)
+        ));
+
+        collection.put("village/common/butcher_animals", new StructurePool(
+                "village/common/butcher_animals",
+                new StructurePool.Entry("village/common/animals/cows_1", 3),
+                new StructurePool.Entry("village/common/animals/pigs_1", 3),
+                new StructurePool.Entry("village/common/animals/sheep_1", 1),
+                new StructurePool.Entry("village/common/animals/sheep_2", 1)
+        ));
+
+        collection.put("village/common/iron_golem", new StructurePool(
+                "village/common/iron_golem",
+                new StructurePool.Entry("village/common/iron_golem", 1)
+        ));
+
+        collection.put("village/common/well_bottoms", new StructurePool(
+                "village/common/well_bottoms",
+                new StructurePool.Entry("village/common/well_bottom", 1)
+        ));
+    }
+
+    protected EntityVillagerV2.Clothing getVillageClothing() {
+        return EntityVillagerV2.Clothing.PLAINS;
     }
 
     static {
@@ -100,6 +175,10 @@ public abstract class VillageStructure extends JigsawStructure {
         List<VillageMobSpawn> mobSnapshot = pendingMobs.isEmpty() ? List.of() : new ArrayList<>(pendingMobs);
         pendingMobs.clear();
 
+        List<VillageTreeSpawn> pendingTrees = PENDING_VILLAGE_TREES.get();
+        List<VillageTreeSpawn> treeSnapshot = pendingTrees.isEmpty() ? List.of() : new ArrayList<>(pendingTrees);
+        pendingTrees.clear();
+
         // Queue pre-populated Chest BlockEntity NBT via BlockManager so loot survives deferred chunks
         // (NEEDS_INSTATICKING) as well as already-finalized chunks.
         for (Map.Entry<BlockVector3, RandomizableContainer> entry : lootSnapshot.entrySet()) {
@@ -123,19 +202,32 @@ public abstract class VillageStructure extends JigsawStructure {
             .filter(BlockUnknown.class::isInstance)
             .forEach(block -> level.setBlock(block, BlockAir.STATE.toBlock(block), true, true));
 
+        if (!treeSnapshot.isEmpty()) {
+            BlockManager treeManager = new BlockManager(level);
+            for (VillageTreeSpawn tree : treeSnapshot) {
+                placeVillageTree(level, treeManager, tree);
+            }
+            treeManager.applySubChunkUpdate();
+        }
+
         int villagerCount = 0;
         int golemCount = 0;
         double villagerSumX = 0;
         double villagerSumZ = 0;
+        EntityVillagerV2.Clothing villageClothing = getVillageClothing();
 
         for (VillageMobSpawn spawn : mobSnapshot) {
-            level.getChunk(spawn.x() >> 4, spawn.z() >> 4, true);
-            int entityHeight = EntityID.IRON_GOLEM.equals(spawn.entityId()) ? 3 : 2;
+            IChunk chunk = level.getChunk(spawn.x() >> 4, spawn.z() >> 4, true);
+            int entityHeight = (EntityID.IRON_GOLEM.equals(spawn.entityId()) || EntityID.CAMEL.equals(spawn.entityId())) ? 3 : 2;
             int safeY = findSafeSpawnY(level, spawn.x(), spawn.y(), spawn.z(), entityHeight);
-            Entity entity = Entity.createEntity(
-                    spawn.entityId(),
-                    new Position(spawn.x() + 0.5, safeY, spawn.z() + 0.5, level)
-            );
+            CompoundTag nbt = Entity.getDefaultNBT(new Vector3(spawn.x() + 0.5, safeY, spawn.z() + 0.5));
+            if (EntityID.VILLAGER_V2.equals(spawn.entityId()) || EntityID.ZOMBIE_VILLAGER_V2.equals(spawn.entityId())) {
+                nbt.putInt("clothing", villageClothing.ordinal());
+            }
+            if (spawn.persistent()) {
+                nbt.putBoolean("Persistent", true);
+            }
+            Entity entity = Entity.createEntity(spawn.entityId(), chunk, nbt);
             if (entity == null) {
                 continue;
             }
@@ -144,6 +236,13 @@ public abstract class VillageStructure extends JigsawStructure {
             }
             if (spawn.nitwit() && entity instanceof EntityVillagerV2 villager) {
                 villager.setProfession(14, true);
+            }
+            if (spawn.variant() >= 0) {
+                if (entity instanceof EntityCat cat) {
+                    cat.setVariant(spawn.variant());
+                } else if (entity instanceof EntitySheep sheep) {
+                    sheep.setColor(spawn.variant());
+                }
             }
             if (spawn.persistent()) {
                 entity.setPersistent(true);
@@ -235,7 +334,71 @@ public abstract class VillageStructure extends JigsawStructure {
             adaptStreetColumnsToTerrain(blockManager, jigsaws);
             return;
         }
+        registerVillageTreeJigsaws(jigsaws);
         registerVillageChestLoot(structureName, blockManager);
+    }
+
+    protected void registerVillageTreeJigsaws(PNXStructure.Jigsaw[] jigsaws) {
+        if (jigsaws == null || jigsaws.length == 0) {
+            return;
+        }
+        List<VillageTreeSpawn> pendingTrees = PENDING_VILLAGE_TREES.get();
+        for (PNXStructure.Jigsaw jigsaw : jigsaws) {
+            if (jigsaw == null || jigsaw.getPool() == null) {
+                continue;
+            }
+            String pool = jigsaw.getPool();
+            if (pool.endsWith("village/plains/trees")) {
+                pendingTrees.add(new VillageTreeSpawn(jigsaw.getX(), jigsaw.getY() + 1, jigsaw.getZ(), false));
+            } else if (pool.endsWith("village/savanna/trees")) {
+                pendingTrees.add(new VillageTreeSpawn(jigsaw.getX(), jigsaw.getY() + 1, jigsaw.getZ(), true));
+            }
+        }
+    }
+
+    private void placeVillageTree(Level level, BlockManager manager, VillageTreeSpawn tree) {
+        int x = tree.x();
+        int y = tree.y();
+        int z = tree.z();
+        level.getChunk(x >> 4, z >> 4, true);
+        RandomSourceProvider rand = createVillageLootRandom(level, new BlockVector3(x, y, z));
+        if (tree.acacia()) {
+            if (!level.getBlock(x, y - 1, z).getId().equals(BlockID.GRASS_BLOCK)
+                    && !level.getBlock(x, y - 1, z).getId().equals(BlockID.DIRT)) {
+                manager.setBlockStateAt(x, y - 1, z, BlockDirt.PROPERTIES.getDefaultState());
+            }
+            new ObjectSavannaTree().generate(manager, rand, new Vector3(x, y, z));
+            return;
+        }
+        int height = 4 + rand.nextExclusiveInt(3);
+        BlockState log = BlockOakLog.PROPERTIES.getBlockState(CommonBlockProperties.PILLAR_AXIS.createValue(BlockFace.Axis.Y));
+        BlockState leaves = BlockOakLeaves.PROPERTIES.getDefaultState();
+        for (int dy = 0; dy <= height; dy++) {
+            Block existing = level.getBlock(x, y + dy, z);
+            if (existing.isSolid() && !(existing instanceof BlockLeaves)) {
+                return;
+            }
+        }
+        manager.setBlockStateAt(x, y - 1, z, BlockDirt.PROPERTIES.getDefaultState());
+        for (int dy = y + height - 3; dy <= y + height; dy++) {
+            int offset = dy - (y + height);
+            int radius = 1 - offset / 2;
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.abs(dx) == radius && Math.abs(dz) == radius
+                            && (offset == 0 || rand.nextExclusiveInt(2) == 0)) {
+                        continue;
+                    }
+                    Block cur = level.getBlock(x + dx, dy, z + dz);
+                    if (cur.isAir() || cur instanceof BlockLeaves) {
+                        manager.setBlockStateAt(x + dx, dy, z + dz, leaves);
+                    }
+                }
+            }
+        }
+        for (int dy = 0; dy < height; dy++) {
+            manager.setBlockStateAt(x, y + dy, z, log);
+        }
     }
 
     protected boolean registerVillageMobSpawn(String structureName, PNXStructure.Jigsaw[] jigsaws) {
@@ -245,19 +408,19 @@ public abstract class VillageStructure extends JigsawStructure {
         String entityId;
         boolean baby = false;
         boolean nitwit = false;
-        boolean persistent = false;
+        boolean persistent = true;
+        int variant = -1;
 
         if (structureName.contains("/zombie/villagers/")) {
             entityId = EntityID.ZOMBIE_VILLAGER_V2;
-            persistent = true;
         } else if (structureName.contains("/villagers/")) {
             entityId = EntityID.VILLAGER_V2;
             baby = structureName.endsWith("/baby");
             nitwit = structureName.endsWith("/nitwit");
-            persistent = true;
         } else if (structureName.endsWith("/iron_golem")) {
             entityId = EntityID.IRON_GOLEM;
-            persistent = true;
+        } else if (structureName.endsWith("/camel_spawn")) {
+            entityId = EntityID.CAMEL;
         } else if (structureName.contains("/animals/")) {
             if (structureName.contains("cows_")) {
                 entityId = EntityID.COW;
@@ -267,8 +430,12 @@ public abstract class VillageStructure extends JigsawStructure {
                 entityId = EntityID.HORSE;
             } else if (structureName.contains("sheep_")) {
                 entityId = EntityID.SHEEP;
+                if (structureName.endsWith("sheep_1")) {
+                    variant = DyeColor.WHITE.getWoolData();
+                }
             } else if (structureName.contains("cat_")) {
                 entityId = EntityID.CAT;
+                variant = resolveVillageCatVariant(structureName);
             } else {
                 return false;
             }
@@ -279,10 +446,24 @@ public abstract class VillageStructure extends JigsawStructure {
         PNXStructure.Jigsaw anchor = jigsaws[0];
         if (anchor != null) {
             PENDING_VILLAGE_MOBS.get().add(new VillageMobSpawn(
-                    entityId, anchor.getX(), anchor.getY(), anchor.getZ(), baby, nitwit, persistent
+                    entityId, anchor.getX(), anchor.getY(), anchor.getZ(), baby, nitwit, persistent, variant
             ));
         }
         return true;
+    }
+
+    private static int resolveVillageCatVariant(String structureName) {
+        if (structureName.endsWith("cat_white")) return 0;
+        if (structureName.endsWith("cat_black")) return 9;
+        if (structureName.endsWith("cat_red")) return 2;
+        if (structureName.endsWith("cat_siamese")) return 3;
+        if (structureName.endsWith("cat_british")) return 4;
+        if (structureName.endsWith("cat_calico")) return 5;
+        if (structureName.endsWith("cat_persian")) return 6;
+        if (structureName.endsWith("cat_ragdoll")) return 7;
+        if (structureName.endsWith("cat_tabby")) return 8;
+        if (structureName.endsWith("cat_jellie")) return 10;
+        return -1;
     }
 
     protected void registerVillageChestLoot(String structureName, BlockManager blockManager) {
@@ -386,7 +567,24 @@ public abstract class VillageStructure extends JigsawStructure {
     protected boolean isMobPiece(String structureName) {
         return structureName.contains("/villagers/")
                 || structureName.contains("/animals/")
-                || structureName.endsWith("/iron_golem");
+                || structureName.endsWith("/iron_golem")
+                || structureName.endsWith("/camel_spawn");
+    }
+
+    @Override
+    protected boolean isNonCollidingPiece(String structureName) {
+        return isMobPiece(structureName);
+    }
+
+    @Override
+    protected boolean isLeafExpansionPool(String poolKey) {
+        return poolKey.endsWith("/villagers")
+                || poolKey.equals("village/common/animals")
+                || poolKey.equals("village/common/sheep")
+                || poolKey.equals("village/common/butcher_animals")
+                || poolKey.equals("village/common/cats")
+                || poolKey.equals("village/common/iron_golem")
+                || poolKey.equals("village/desert/camel");
     }
 
     @Override

@@ -2,10 +2,24 @@ package org.powernukkitx.level.portal;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.powernukkitx.entity.EntityID;
+import org.powernukkitx.level.biome.BiomeID;
 import org.powernukkitx.level.generator.densityfunction.DensityCommon;
 import org.powernukkitx.level.generator.holder.NormalObjectHolder;
 import org.powernukkitx.level.generator.object.structures.jigsaw.Beardifier;
+import org.powernukkitx.level.generator.object.structures.jigsaw.village.DesertVillageStructure;
+import org.powernukkitx.level.generator.object.structures.jigsaw.village.PlainsVillageStructure;
+import org.powernukkitx.level.generator.object.structures.jigsaw.village.SavannaVillageStructure;
+import org.powernukkitx.level.generator.object.structures.jigsaw.village.SnowyVillageStructure;
+import org.powernukkitx.level.generator.object.structures.jigsaw.village.TaigaVillageStructure;
+import org.powernukkitx.level.generator.object.structures.jigsaw.village.VillageStructure;
+import org.powernukkitx.level.generator.populator.normal.OverworldAnimalHerdSpawner;
+import org.powernukkitx.registry.Registries;
 import org.powernukkitx.utils.random.Xoroshiro128;
+
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public class BdsWorldgenAndPortalRegressionTest {
 
@@ -74,5 +88,67 @@ public class BdsWorldgenAndPortalRegressionTest {
         Assertions.assertEquals(-1, Math.floorDiv(-1, 8));
         Assertions.assertEquals(-2, Math.floorDiv(-9, 8));
         Assertions.assertEquals(0, Math.floorDiv(7, 8));
+    }
+
+    @Test
+    void allVillageBiomesRegisterCommonAnimalAndMobPools() {
+        List<VillageStructure> villages = List.of(
+                new PlainsVillageStructure(),
+                new DesertVillageStructure(),
+                new SavannaVillageStructure(),
+                new SnowyVillageStructure(),
+                new TaigaVillageStructure()
+        );
+        String[] requiredPools = {
+                "village/common/animals",
+                "village/common/sheep",
+                "village/common/cats",
+                "village/common/butcher_animals",
+                "village/common/iron_golem",
+                "village/common/well_bottoms"
+        };
+        for (VillageStructure village : villages) {
+            for (String pool : requiredPools) {
+                Assertions.assertNotNull(
+                        village.getStructurePoolCollection().get(pool),
+                        village.getClass().getSimpleName() + " missing pool " + pool
+                );
+            }
+        }
+        Assertions.assertNotNull(
+                new DesertVillageStructure().getStructurePoolCollection().get("village/desert/camel"),
+                "DesertVillageStructure missing camel pool"
+        );
+    }
+
+    @Test
+    void overworldAnimalHerdTablesMatchVanillaBiomes() {
+        Registries.BIOME.init();
+
+        Set<String> plains = OverworldAnimalHerdSpawner.getBiomeHerdTable(BiomeID.PLAINS).stream()
+                .map(OverworldAnimalHerdSpawner.HerdEntry::entityId)
+                .collect(Collectors.toSet());
+        Assertions.assertTrue(plains.containsAll(Set.of(EntityID.COW, EntityID.SHEEP, EntityID.PIG, EntityID.CHICKEN, EntityID.HORSE)),
+                "Plains must include cows/sheep/pigs/chickens/horses, got " + plains);
+
+        Set<String> taiga = OverworldAnimalHerdSpawner.getBiomeHerdTable(BiomeID.TAIGA).stream()
+                .map(OverworldAnimalHerdSpawner.HerdEntry::entityId)
+                .collect(Collectors.toSet());
+        Assertions.assertTrue(taiga.containsAll(Set.of(EntityID.WOLF, EntityID.FOX, EntityID.SHEEP, EntityID.COW)),
+                "Taiga must include wolves/foxes/sheep/cows, got " + taiga);
+
+        Set<String> savanna = OverworldAnimalHerdSpawner.getBiomeHerdTable(BiomeID.SAVANNA).stream()
+                .map(OverworldAnimalHerdSpawner.HerdEntry::entityId)
+                .collect(Collectors.toSet());
+        Assertions.assertTrue(savanna.containsAll(Set.of(EntityID.LLAMA, EntityID.ARMADILLO, EntityID.HORSE, EntityID.COW)),
+                "Savanna must include llamas/armadillos/horses/cows, got " + savanna);
+
+        Set<String> desert = OverworldAnimalHerdSpawner.getBiomeHerdTable(BiomeID.DESERT).stream()
+                .map(OverworldAnimalHerdSpawner.HerdEntry::entityId)
+                .collect(Collectors.toSet());
+        Assertions.assertTrue(desert.contains(EntityID.RABBIT), "Desert must include rabbits, got " + desert);
+
+        Assertions.assertTrue(OverworldAnimalHerdSpawner.getBiomeHerdTable(BiomeID.OCEAN).isEmpty(),
+                "Ocean must not spawn land herds");
     }
 }

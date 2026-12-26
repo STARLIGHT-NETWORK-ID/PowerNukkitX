@@ -52,8 +52,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * @author PikyCZ
@@ -199,7 +199,7 @@ public class EntityHorse extends EntityAnimal implements EntityWalkable, EntityV
 
     @Override
     public int randomVariant() {
-        return getAllVariant()[new Random(System.currentTimeMillis()).nextInt(getAllVariant().length)];
+        return getAllVariant()[ThreadLocalRandom.current().nextInt(getAllVariant().length)];
     }
 
     @Override

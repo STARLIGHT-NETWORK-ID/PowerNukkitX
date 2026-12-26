@@ -92,9 +92,7 @@ public abstract class JigsawStructure {
 
         while (!pendingPieces.isEmpty()) {
             PendingStructurePiece pending = pendingPieces.remove(0);
-            if (pending.depth() >= getMaxDepth()) {
-                continue;
-            }
+            boolean atDepthLimit = pending.depth() >= getMaxDepth();
 
             for (JigsawReference sourceReference : getOrderedJigsaws(
                     pending.piece().sourceJigsaws(),
@@ -108,6 +106,9 @@ public abstract class JigsawStructure {
 
                 String sourcePoolKey = normalizeResourceKey(sourceReference.sourceJigsaw().getPool());
                 String nextPoolKey = poolAliases.getOrDefault(sourcePoolKey, sourcePoolKey);
+                if (atDepthLimit && !isLeafExpansionPool(nextPoolKey)) {
+                    continue;
+                }
                 StructurePool nextPool = getStructurePoolCollection().get(nextPoolKey);
                 if (nextPool == null) {
                     log.debug(
@@ -152,17 +153,21 @@ public abstract class JigsawStructure {
 
                 connectedJigsaws.add(parentWorldPos);
                 connectedJigsaws.add(candidate.connection().childJigsawWorldPos());
-                occupiedBoxes.add(childPiece.boundingBox());
-                if (appliesTerrainAdaptation(childPiece.structureName())) {
+                boolean nonColliding = isNonCollidingPiece(childPiece.structureName());
+                if (!nonColliding) {
+                    occupiedBoxes.add(childPiece.boundingBox());
+                }
+                if (!nonColliding && appliesTerrainAdaptation(childPiece.structureName())) {
                     terrainAdaptationPieces.add(new Beardifier.TerrainAdaptationPiece(
                             childPiece.boundingBox(),
                             candidate.connection().childJigsawWorldPos().getY()
                     ));
                 }
-                if (pending.depth() + 1 < getMaxDepth()) {
+                int nextDepth = pending.depth() + 1;
+                if (!nonColliding && nextDepth <= getMaxDepth()) {
                     insertPendingPiece(
                             pendingPieces,
-                            new PendingStructurePiece(childPiece, pending.depth() + 1, sourceReference.sourceJigsaw().getPlacementPriority())
+                            new PendingStructurePiece(childPiece, nextDepth, sourceReference.sourceJigsaw().getPlacementPriority())
                     );
                 }
             }
@@ -246,6 +251,21 @@ public abstract class JigsawStructure {
         return true;
     }
 
+    /**
+     * Returns true for entity-marker pieces (such as village villagers, pen animals, cats, golems, camels)
+     * that sit inside a parent piece's air space and do not occupy structural blocks.
+     */
+    protected boolean isNonCollidingPiece(String structureName) {
+        return false;
+    }
+
+    /**
+     * Returns true for leaf entity pools that should still expand on pieces placed at max depth.
+     */
+    protected boolean isLeafExpansionPool(String poolKey) {
+        return false;
+    }
+
     private PlacedStructurePiece placeStructurePiece(
         Vector3 position,
         Rotation rotation,
@@ -259,8 +279,9 @@ public abstract class JigsawStructure {
         boolean applyToWorld) {
 
         BoundingBox currentBox = createBoundingBox(position, structure, rotation);
-        if (maxDistanceCenter != null && !isWithinMaxDistance(currentBox, maxDistanceCenter)
-                || occupiedBoxes != null && hasStructureCollision(helper, position, structure, rotation, occupiedBoxes, currentBox, ignoredBox)) {
+        boolean nonColliding = isNonCollidingPiece(structureName);
+        if (!nonColliding && (maxDistanceCenter != null && !isWithinMaxDistance(currentBox, maxDistanceCenter)
+                || occupiedBoxes != null && hasStructureCollision(helper, position, structure, rotation, occupiedBoxes, currentBox, ignoredBox))) {
             return null;
         }
         if (applyToWorld) {
@@ -272,8 +293,10 @@ public abstract class JigsawStructure {
         PNXStructure.Jigsaw[] placedJigsaws = structure.getJigsaws(rotation);
         PNXStructure.Jigsaw[] absoluteJigsaws = toAbsoluteJigsaws(placedJigsaws, worldPosition);
         postProcessStructurePiece(structureName, tempHelper, absoluteJigsaws);
-        replaceJigsawBlocks(tempHelper, absoluteJigsaws);
-        mergeAbsoluteBlocks(helper, tempHelper);
+        if (!nonColliding) {
+            replaceJigsawBlocks(tempHelper, absoluteJigsaws);
+            mergeAbsoluteBlocks(helper, tempHelper);
+        }
         placedJigsaws = toRelativeJigsaws(absoluteJigsaws, worldPosition);
         return new PlacedStructurePiece(structureName, structure, position, rotation, currentBox, projection, structure.getJigsaws(), placedJigsaws);
     }
@@ -321,12 +344,13 @@ public abstract class JigsawStructure {
                 continue;
             }
 
+            boolean nonColliding = isNonCollidingPiece(structureKey);
             for (Rotation childRotation : getShuffledRotations(randomSourceProvider)) {
                 Connection connection = resolveConnection(parentPiece, sourceReference, childStructure, childRotation, randomSourceProvider);
                 if (connection == null || connectedJigsaws.contains(connection.childJigsawWorldPos())) {
                     continue;
                 }
-                if (!isWithinMaxDistance(connection.childBoundingBox(), maxDistanceCenter) || hasStructureCollision(
+                if (!nonColliding && (!isWithinMaxDistance(connection.childBoundingBox(), maxDistanceCenter) || hasStructureCollision(
                         helper,
                         connection.childStructurePos().asVector3(),
                         childStructure,
@@ -334,7 +358,7 @@ public abstract class JigsawStructure {
                         occupiedBoxes,
                         connection.childBoundingBox(),
                         parentPiece.boundingBox()
-                )) {
+                ))) {
                     continue;
                 }
                 return new CandidateSearchResult(new Candidate(structureKey, childStructure, candidateEntry.projection(), connection), false);
