@@ -1078,11 +1078,15 @@ public class EntityVillagerV2 extends EntityIntelligent implements InventoryHold
     }
 
     public void applyProfession() {
-        if (this.profession == 0) {
+        if (this.profession == 0 || this.profession == 14) {
             this.setCanTrade(false);
         } else {
             this.getTradeNetIds().forEach(TradeRecipeBuildUtils.RECIPE_MAP::remove);
             Profession profession = Profession.getProfession(this.profession);
+            if (profession == null) {
+                this.setCanTrade(false);
+                return;
+            }
             setDisplayName(profession.getName());
             for (CompoundTag trade : profession.buildTrades(getTradeSeed(), getClothing()).getAll()) {
                 this.getTradeNetIds().add(trade.getInt("netId"));

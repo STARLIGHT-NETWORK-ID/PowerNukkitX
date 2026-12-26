@@ -1,5 +1,7 @@
 package org.powernukkitx.level.generator.object.structures.jigsaw;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.powernukkitx.block.Block;
 import org.powernukkitx.block.BlockAir;
 import org.powernukkitx.block.BlockID;
@@ -164,6 +166,187 @@ public final class Beardifier {
                 }
             }
         };
+    }
+
+    /**
+     * Two-pass BEARD_BOX terrain adaptation for multi-piece structures (such as villages):
+     * 1) Fill biome foundations underneath all pieces without ever filling over a lower structure piece
+     *    (e.g. a street, farm, or pen sitting below an uphill house).
+     * 2) Carve natural hillsides and Beardifier fill above all pieces (never touching original structure
+     *    blocks), clear direct overhangs above each piece footprint, and re-top exposed dirt with grass/sand.
+     */
+    public static void applyBeardBoxSurfaceWithCarve(
+            StructureHelper helper,
+            List<TerrainAdaptationPiece> pieces,
+            SurfaceProvider provider,
+            double carveThreshold,
+            double fillThreshold
+    ) {
+        if (pieces == null || pieces.isEmpty()) {
+            return;
+        }
+        BlockVector3 origin = helper.getOrigin();
+        int minHeight = helper.getMinHeight();
+        int maxHeight = helper.getMaxHeight() - 1;
+
+        LongOpenHashSet originalStructureBlocks = new LongOpenHashSet();
+        Long2IntOpenHashMap columnMinNonAirStructureY = new Long2IntOpenHashMap();
+        columnMinNonAirStructureY.defaultReturnValue(Integer.MAX_VALUE);
+
+        for (Block block : helper.getBlocks()) {
+            int bx = block.getFloorX();
+            int by = block.getFloorY();
+            int bz = block.getFloorZ();
+            originalStructureBlocks.add(packPos(bx, by, bz));
+            if (!block.isAir()) {
+                long colKey = packColumn(bx, bz);
+                int prev = columnMinNonAirStructureY.get(colKey);
+                if (by < prev) {
+                    columnMinNonAirStructureY.put(colKey, by);
+                }
+            }
+        }
+
+        // Pass 1: Fill foundations below groundY without burying any lower structure block in the same column.
+        for (TerrainAdaptationPiece piece : pieces) {
+            BoundingBox box = piece.boundingBox().moved(origin.getX(), origin.getY(), origin.getZ());
+            int groundY = origin.getY() + piece.groundY();
+            int minY = Math.max(minHeight, groundY - KERNEL_RADIUS);
+            int maxY = Math.min(maxHeight, groundY - 1);
+            if (minY > maxY) {
+                continue;
+            }
+
+            for (int x = box.x0 - KERNEL_RADIUS; x <= box.x1 + KERNEL_RADIUS; x++) {
+                for (int z = box.z0 - KERNEL_RADIUS; z <= box.z1 + KERNEL_RADIUS; z++) {
+                    int dx = distanceToRange(x, box.x0, box.x1);
+                    int dz = distanceToRange(z, box.z0, box.z1);
+                    if (dx >= KERNEL_RADIUS || dz >= KERNEL_RADIUS) {
+                        continue;
+                    }
+
+                    SurfaceMaterials materials = provider.get(helper.getLevel(), x, box.y0, z);
+                    if (materials == null) {
+                        continue;
+                    }
+                    int minStructY = columnMinNonAirStructureY.get(packColumn(x, z));
+                    int highestFilledY = Integer.MIN_VALUE;
+
+                    for (int y = minY; y <= maxY; y++) {
+                        if (y >= minStructY || originalStructureBlocks.contains(packPos(x, y, z))) {
+                            continue;
+                        }
+                        if (helper.isCached(new BlockVector3(x, y, z))) {
+                            continue;
+                        }
+                        int dy = distanceToRange(y, groundY, box.y1);
+                        if (dy >= KERNEL_RADIUS) {
+                            continue;
+                        }
+                        double contribution = getContribution(dx, dy, dz, y - groundY) * 0.8;
+                        if (contribution > fillThreshold) {
+                            Block current = helper.getLevel().getBlock(x, y, z);
+                            if (current.canBeReplaced() || !current.isSolid()) {
+                                setAbsolute(helper, x, y, z, materials.mid());
+                                highestFilledY = Math.max(highestFilledY, y);
+                            }
+                        }
+                    }
+
+                    if (highestFilledY != Integer.MIN_VALUE) {
+                        setAbsolute(helper, x, highestFilledY, z, materials.top());
+                    }
+                }
+            }
+        }
+
+        // Pass 2: Carve hillsides and any overhanging Beardifier fill above groundY (protecting original structure blocks).
+        for (TerrainAdaptationPiece piece : pieces) {
+            BoundingBox box = piece.boundingBox().moved(origin.getX(), origin.getY(), origin.getZ());
+            int groundY = origin.getY() + piece.groundY();
+            int minY = Math.max(minHeight, groundY);
+            int maxY = Math.min(maxHeight, box.y1 + KERNEL_RADIUS);
+            if (minY > maxY) {
+                continue;
+            }
+
+            for (int x = box.x0 - KERNEL_RADIUS; x <= box.x1 + KERNEL_RADIUS; x++) {
+                for (int z = box.z0 - KERNEL_RADIUS; z <= box.z1 + KERNEL_RADIUS; z++) {
+                    int dx = distanceToRange(x, box.x0, box.x1);
+                    int dz = distanceToRange(z, box.z0, box.z1);
+                    if (dx >= KERNEL_RADIUS || dz >= KERNEL_RADIUS) {
+                        continue;
+                    }
+
+                    SurfaceMaterials materials = provider.get(helper.getLevel(), x, box.y0, z);
+                    int lowestCarvedY = Integer.MAX_VALUE;
+                    int highestCarvedY = Integer.MIN_VALUE;
+
+                    for (int y = minY; y <= maxY; y++) {
+                        if (originalStructureBlocks.contains(packPos(x, y, z))) {
+                            continue;
+                        }
+                        int dy = distanceToRange(y, groundY, box.y1);
+                        if (dy >= KERNEL_RADIUS) {
+                            continue;
+                        }
+                        double contribution = getContribution(dx, dy, dz, y - groundY) * 0.8;
+                        if (contribution < -carveThreshold) {
+                            Block current = helper.getBlockIfCachedOrLoaded(x, y, z);
+                            if (isCarvableTerrain(current)) {
+                                setAbsolute(helper, x, y, z, BlockAir.STATE);
+                                lowestCarvedY = Math.min(lowestCarvedY, y);
+                                highestCarvedY = Math.max(highestCarvedY, y);
+                            }
+                        }
+                    }
+
+                    boolean insideFootprint = dx == 0 && dz == 0;
+                    if (insideFootprint) {
+                        int scanStart = highestCarvedY != Integer.MIN_VALUE ? highestCarvedY + 1 : Math.max(minY, box.y1);
+                        int clearMaxY = Math.min(maxHeight, Math.max(scanStart, box.y1) + 12);
+                        for (int y = scanStart; y <= clearMaxY; y++) {
+                            if (originalStructureBlocks.contains(packPos(x, y, z))) {
+                                break;
+                            }
+                            Block above = helper.getBlockIfCachedOrLoaded(x, y, z);
+                            if (isCarvableTerrain(above)) {
+                                setAbsolute(helper, x, y, z, BlockAir.STATE);
+                                lowestCarvedY = Math.min(lowestCarvedY, y);
+                            }
+                        }
+                    }
+
+                    if (materials != null && lowestCarvedY != Integer.MAX_VALUE) {
+                        int floorY = lowestCarvedY - 1;
+                        if (floorY >= minHeight && !originalStructureBlocks.contains(packPos(x, floorY, z))) {
+                            Block floor = helper.getBlockIfCachedOrLoaded(x, floorY, z);
+                            String fid = floor == null ? null : floor.getId();
+                            if (BlockID.DIRT.equals(fid) || BlockID.COARSE_DIRT.equals(fid)) {
+                                setAbsolute(helper, x, floorY, z, materials.top());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isCarvableTerrain(Block block) {
+        if (block == null || block.isAir() || block instanceof BlockLiquid) {
+            return false;
+        }
+        return !BlockID.BEDROCK.equals(block.getId());
+    }
+
+    private static long packPos(int x, int y, int z) {
+        return (((long) (x + 30_000_000) & 0x3FFFFFFL) << 37)
+                | (((long) (z + 30_000_000) & 0x3FFFFFFL) << 11)
+                | ((long) (y + 400) & 0x7FFL);
+    }
+
+    private static long packColumn(int x, int z) {
+        return (((long) x) << 32) | (z & 0xFFFFFFFFL);
     }
 
     public static ColumnProcessor surfaceWithCarve(SurfaceProvider provider, double carveThreshold,

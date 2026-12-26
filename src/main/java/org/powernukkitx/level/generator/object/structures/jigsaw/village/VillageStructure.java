@@ -482,8 +482,13 @@ public abstract class VillageStructure extends JigsawStructure {
             StructureHelper helper,
             List<Beardifier.TerrainAdaptationPiece> terrainAdaptationPieces
     ) {
-        Beardifier.applyBeardBox(helper, terrainAdaptationPieces,
-                Beardifier.surfaceWithCarve(this::getBiomeSurfaceMaterials, BEARD_CARVE_THRESHOLD, BEARD_THRESHOLD));
+        Beardifier.applyBeardBoxSurfaceWithCarve(
+                helper,
+                terrainAdaptationPieces,
+                this::getBiomeSurfaceMaterials,
+                BEARD_CARVE_THRESHOLD,
+                BEARD_THRESHOLD
+        );
     }
 
     private Beardifier.SurfaceMaterials getBiomeSurfaceMaterials(Level level, int x, int y, int z) {
