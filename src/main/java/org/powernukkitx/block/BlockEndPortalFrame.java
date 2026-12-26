@@ -82,6 +82,9 @@ public class BlockEndPortalFrame extends BlockTransparent implements Faceable {
             this.setEndPortalEye(true);
             this.getLevel().setBlock(this, this, true, true);
             this.getLevel().addSound(this, Sound.BLOCK_END_PORTAL_FRAME_FILL);
+            if (!player.isCreative()) {
+                item.count--;
+            }
             this.createPortal();
             return true;
         }
@@ -111,9 +114,9 @@ public class BlockEndPortalFrame extends BlockTransparent implements Faceable {
                     }
                     this.getLevel().setBlock(vector3, Block.get(Block.END_PORTAL));
                     ((BlockEndPortal) this.getLevel().getBlock(vector3)).getOrCreateBlockEntity();
-                    this.getLevel().addSound(this, Sound.BLOCK_END_PORTAL_SPAWN);
                 }
             }
+            this.getLevel().addSound(centerSpot, Sound.BLOCK_END_PORTAL_SPAWN);
         }
     }
 
@@ -135,18 +138,39 @@ public class BlockEndPortalFrame extends BlockTransparent implements Faceable {
     }
 
     private Vector3 searchCenter() {
-        int minX = Integer.MAX_VALUE;
-        int minZ = Integer.MAX_VALUE;
-        for(int x = -4; x <= 4; x++) {
-            for(int z = -4; z <= 4; z++) {
-                Block block = level.getBlock(this.add(x, 0, z));
-                if(block instanceof BlockEndPortalFrame) {
-                    minX = NukkitMath.min(minX, block.getFloorX());
-                    minZ = NukkitMath.min(minZ, block.getFloorZ());
+        // Test the 3 exact candidate centers relative to this frame's inward-facing direction first
+        BlockFace facing = this.getBlockFace();
+        int fx = facing.getXOffset();
+        int fz = facing.getZOffset();
+        int px = (fx == 0) ? 1 : 0;
+        int pz = (fz == 0) ? 1 : 0;
+
+        for (int shift = -1; shift <= 1; shift++) {
+            Vector3 candidate = new Vector3(
+                    this.getFloorX() + fx * 2 + px * shift,
+                    this.getFloorY(),
+                    this.getFloorZ() + fz * 2 + pz * shift
+            );
+            if (isCompleteRingOfFrames(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private boolean isCompleteRingOfFrames(Vector3 center) {
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                if ((x == -2 || x == 2) && (z == -2 || z == 2)) continue;
+                if (x == -2 || x == 2 || z == -2 || z == 2) {
+                    Block b = this.level.getBlock(center.add(x, 0, z));
+                    if (!(b instanceof BlockEndPortalFrame frame) || frame.getBlockFace() != expectedFace(x, z)) {
+                        return false;
+                    }
                 }
             }
         }
-        return new Vector3(minX + 2, this.getFloorY(), minZ + 2);
+        return true;
     }
 
     private boolean checkFrame(Block block, int x, int z) {

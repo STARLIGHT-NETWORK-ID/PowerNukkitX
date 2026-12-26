@@ -2,9 +2,20 @@ package org.powernukkitx.utils.random;
 
 import com.google.common.base.Preconditions;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+
 public class Xoroshiro128 implements RandomSourceProvider {
 
+    private static final long GOLDEN_RATIO_64 = -7046029254386353131L; // 0x9E3779B97F4A7C15L
+    private static final long SILVER_RATIO_64 = 7640891576956012809L;  // 0x6A09E667F3BCC909L
+
     private long seed;
+    private long initS0;
+    private long initS1;
 
     private long s0;
     private long s1;
@@ -17,14 +28,32 @@ public class Xoroshiro128 implements RandomSourceProvider {
         this.setSeed(seed);
     }
 
+    public Xoroshiro128(long s0, long s1) {
+        if ((s0 | s1) == 0L) {
+            s0 = GOLDEN_RATIO_64;
+            s1 = SILVER_RATIO_64;
+        }
+        this.seed = s0 ^ s1;
+        this.initS0 = s0;
+        this.initS1 = s1;
+        this.s0 = s0;
+        this.s1 = s1;
+    }
+
     @Override
     public Xoroshiro128 fork() {
-        return new Xoroshiro128(nextLong());
+        return new Xoroshiro128(nextLong(), nextLong());
+    }
+
+    public PositionalRandomFactory forkPositional() {
+        return new PositionalRandomFactory(nextLong(), nextLong());
     }
 
     @Override
     public Xoroshiro128 identical() {
-        return new Xoroshiro128(seed);
+        Xoroshiro128 copy = new Xoroshiro128(this.initS0, this.initS1);
+        copy.seed = this.seed;
+        return copy;
     }
 
     @Override
@@ -34,8 +63,19 @@ public class Xoroshiro128 implements RandomSourceProvider {
 
     @Override
     public int nextInt(int max) {
-        if(max == 0) return 0;
-        return nextInt() % max;
+        if (max <= 0) return 0;
+        long l = nextLong() & 0xFFFFFFFFL;
+        long m = l * (long) max;
+        long n = m & 0xFFFFFFFFL;
+        if (n < (long) max) {
+            int j = Integer.remainderUnsigned(~max + 1, max);
+            while (n < (long) j) {
+                l = nextLong() & 0xFFFFFFFFL;
+                m = l * (long) max;
+                n = m & 0xFFFFFFFFL;
+            }
+        }
+        return (int) (m >>> 32);
     }
 
     @Override
@@ -93,7 +133,9 @@ public class Xoroshiro128 implements RandomSourceProvider {
     @Override
     public Xoroshiro128 setSeed(long seed) {
         this.seed = seed;
-        long[] st = splitMix64Seed(seed);
+        long[] st = upgradeSeedTo128bit(seed);
+        this.initS0 = st[0];
+        this.initS1 = st[1];
         this.s0 = st[0];
         this.s1 = st[1];
         return this;
@@ -108,21 +150,54 @@ public class Xoroshiro128 implements RandomSourceProvider {
         return (x << k) | (x >>> (64 - k));
     }
 
-    private static long[] splitMix64Seed(long seed) {
-        long[] out = new long[2];
-        long z = seed;
-        for (int i = 0; i < 2; i++) {
-            z += 0x9E3779B97F4A7C15L;
-            long r = z;
-            r = (r ^ (r >>> 30)) * 0xBF58476D1CE4E5B9L;
-            r = (r ^ (r >>> 27)) * 0x94D049BB133111EBL;
-            r ^= (r >>> 31);
-            out[i] = r;
+    private static long mixStafford13(long z) {
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+
+    private static long[] upgradeSeedTo128bit(long seed) {
+        long l = seed ^ SILVER_RATIO_64;
+        long m = l + GOLDEN_RATIO_64;
+        long lo = mixStafford13(l);
+        long hi = mixStafford13(m);
+        if ((lo | hi) == 0L) {
+            lo = GOLDEN_RATIO_64;
+            hi = SILVER_RATIO_64;
         }
-        if (out[0] == 0 && out[1] == 0) {
-            out[0] = 0x9E3779B97F4A7C15L;
-            out[1] = ~out[0];
+        return new long[]{lo, hi};
+    }
+
+    public static final class PositionalRandomFactory {
+        private final long seedLo;
+        private final long seedHi;
+
+        public PositionalRandomFactory(long seedLo, long seedHi) {
+            this.seedLo = seedLo;
+            this.seedHi = seedHi;
         }
-        return out;
+
+        public Xoroshiro128 fromHashOf(String name) {
+            try {
+                byte[] digest = MessageDigest.getInstance("MD5").digest(name.getBytes(StandardCharsets.UTF_8));
+                ByteBuffer bb = ByteBuffer.wrap(digest).order(ByteOrder.BIG_ENDIAN);
+                long lo = bb.getLong();
+                long hi = bb.getLong();
+                return new Xoroshiro128(lo ^ this.seedLo, hi ^ this.seedHi);
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException("MD5 algorithm unavailable", e);
+            }
+        }
+
+        public Xoroshiro128 at(int x, int y, int z) {
+            long posHash = getPositionSeed(x, y, z);
+            return new Xoroshiro128(posHash ^ this.seedLo, this.seedHi);
+        }
+
+        public static long getPositionSeed(int x, int y, int z) {
+            long l = (long) (x * 3129871) ^ (long) z * 116129781L ^ (long) y;
+            l = l * l * 42317861L + l * 11L;
+            return l >> 16;
+        }
     }
 }

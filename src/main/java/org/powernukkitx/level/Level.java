@@ -8065,13 +8065,93 @@ public class Level implements Metadatable, LiquidUpdateAccess {
     }
 
     public boolean createPortal(Block target) {
-        if (this.getDimension() == DIMENSION_THE_END) return false;
+        if (this.getDimension() == DIMENSION_THE_END || target == null) return false;
         int maxPortalSize = 23;
         if (this.createPortalAtBase(target, maxPortalSize)) {
             return true;
         }
+        if (this.createPortalBelow(target.asBlockVector3(), maxPortalSize)) {
+            return true;
+        }
+        // Fallback: ignite from any interior air/fire block adjacent to any obsidian side/top/bottom
+        int x = target.getFloorX();
+        int y = target.getFloorY();
+        int z = target.getFloorZ();
+        return this.tryCreatePortalFromInterior(x, y, z, PortalAxis.X)
+                || this.tryCreatePortalFromInterior(x, y, z, PortalAxis.Z);
+    }
 
-        return this.createPortalBelow(target.asBlockVector3(), maxPortalSize);
+    private boolean isPortalInteriorReplaceable(int x, int y, int z) {
+        if (y < this.getMinHeight() || y >= this.getMaxHeight()) return false;
+        String id = this.getBlock(x, y, z).getId();
+        return BlockID.AIR.equals(id) || BlockID.FIRE.equals(id) || BlockID.SOUL_FIRE.equals(id);
+    }
+
+    private boolean tryCreatePortalFromInterior(int x, int y, int z, PortalAxis axis) {
+        if (!isPortalInteriorReplaceable(x, y, z)) return false;
+        int dx = (axis == PortalAxis.X) ? 1 : 0;
+        int dz = (axis == PortalAxis.Z) ? 1 : 0;
+
+        int bottomY = y;
+        while (bottomY > this.getMinHeight() && isPortalInteriorReplaceable(x, bottomY - 1, z) && (y - bottomY) < 21) {
+            bottomY--;
+        }
+        if (!BlockID.OBSIDIAN.equals(this.getBlock(x, bottomY - 1, z).getId())) return false;
+
+        int leftOffset = 0;
+        while (leftOffset < 21 && isPortalInteriorReplaceable(x - dx * (leftOffset + 1), bottomY, z - dz * (leftOffset + 1))) {
+            leftOffset++;
+        }
+        int baseX = x - dx * leftOffset;
+        int baseZ = z - dz * leftOffset;
+        if (!BlockID.OBSIDIAN.equals(this.getBlock(baseX - dx, bottomY, baseZ - dz).getId())) return false;
+
+        int width = 0;
+        while (width < 22 && isPortalInteriorReplaceable(baseX + dx * width, bottomY, baseZ + dz * width)) {
+            if (!BlockID.OBSIDIAN.equals(this.getBlock(baseX + dx * width, bottomY - 1, baseZ + dz * width).getId())) {
+                return false;
+            }
+            width++;
+        }
+        if (width < 2 || width > 21) return false;
+        if (!BlockID.OBSIDIAN.equals(this.getBlock(baseX + dx * width, bottomY, baseZ + dz * width).getId())) return false;
+
+        int height = 0;
+        while (height < 22) {
+            int cy = bottomY + height;
+            if (cy >= this.getMaxHeight()) return false;
+            boolean topObsidian = true;
+            for (int w = 0; w < width; w++) {
+                if (!BlockID.OBSIDIAN.equals(this.getBlock(baseX + dx * w, cy, baseZ + dz * w).getId())) {
+                    topObsidian = false;
+                    break;
+                }
+            }
+            if (topObsidian) break;
+            if (!BlockID.OBSIDIAN.equals(this.getBlock(baseX - dx, cy, baseZ - dz).getId())
+                    || !BlockID.OBSIDIAN.equals(this.getBlock(baseX + dx * width, cy, baseZ + dz * width).getId())) {
+                return false;
+            }
+            for (int w = 0; w < width; w++) {
+                if (!isPortalInteriorReplaceable(baseX + dx * w, cy, baseZ + dz * w)) {
+                    return false;
+                }
+            }
+            height++;
+        }
+        if (height < 3 || height > 21) return false;
+
+        Block portalBlock = Block.get(BlockID.PORTAL).setPropertyValue(CommonBlockProperties.PORTAL_AXIS, axis);
+        for (int h = 0; h < height; h++) {
+            for (int w = 0; w < width; w++) {
+                this.setBlock(new Vector3(baseX + dx * w, bottomY + h, baseZ + dz * w), portalBlock.clone(), true, false);
+            }
+        }
+        if (portalManager != null) {
+            portalManager.registerPortal(this, new BlockVector3(baseX, bottomY, baseZ), width, height, dx, dz);
+        }
+        this.addSound(new Vector3(x + 0.5, y + 0.5, z + 0.5), Sound.FIRE_IGNITE);
+        return true;
     }
 
     private boolean createPortalBelow(BlockVector3 vector, int maxPortalSize) {

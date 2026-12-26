@@ -130,7 +130,7 @@ public final class PortalManager {
     }
 
     /**
-     * Removes a registered value.
+     * Removes any registered portal record covering the given position.
      *
      * @param dimensionId value for this API
      * @param position value for this API
@@ -140,12 +140,76 @@ public final class PortalManager {
         Iterator<PortalRecord> iterator = records.iterator();
         while (iterator.hasNext()) {
             PortalRecord record = iterator.next();
-            if (record.dimensionId == dimensionId && record.tpX == position.x && record.tpY == position.y && record.tpZ == position.z) {
+            if (record.dimensionId != dimensionId) continue;
+            int maxX = record.tpX + (record.span - 1) * record.xa;
+            int maxZ = record.tpZ + (record.span - 1) * record.za;
+            if (position.x >= record.tpX && position.x <= maxX
+                    && position.z >= record.tpZ && position.z <= maxZ
+                    && position.y >= record.tpY && position.y <= record.tpY + 21) {
                 iterator.remove();
                 dirty = true;
-                return;
             }
         }
+    }
+
+    /**
+     * Finds the nearest matching portal, verifying that the portal blocks still exist in the level
+     * and pruning any stale records whose portal blocks were destroyed.
+     */
+    public synchronized BlockVector3 findNearestValid(Level level, BlockVector3 position, int radius) {
+        ensureLoaded();
+        int dimensionId = level.getDimension();
+        BlockVector3 nearest = null;
+        long nearestDistance = Long.MAX_VALUE;
+
+        Iterator<PortalRecord> iterator = records.iterator();
+        while (iterator.hasNext()) {
+            PortalRecord record = iterator.next();
+            if (record.dimensionId != dimensionId) continue;
+
+            // Quick bounding-box reject before checking world blocks
+            long minDx = Math.min(Math.abs(record.tpX - (long) position.x),
+                    Math.abs((record.tpX + (record.span - 1L) * record.xa) - (long) position.x));
+            long minDz = Math.min(Math.abs(record.tpZ - (long) position.z),
+                    Math.abs((record.tpZ + (record.span - 1L) * record.za) - (long) position.z));
+            if (minDx > radius + record.span || minDz > radius + record.span) continue;
+
+            boolean anyValidBlock = false;
+            BlockVector3 recordBest = null;
+            long recordBestDist = Long.MAX_VALUE;
+
+            for (int i = 0; i < record.span; i++) {
+                int x = record.tpX + i * record.xa;
+                int z = record.tpZ + i * record.za;
+                level.loadChunk(x >> 4, z >> 4, true);
+                if (!BlockID.PORTAL.equals(level.getBlockIdAt(x, record.tpY, z))) {
+                    continue;
+                }
+                anyValidBlock = true;
+                long dx = x - (long) position.x;
+                long dz = z - (long) position.z;
+                if (Math.abs(dx) > radius || Math.abs(dz) > radius) continue;
+
+                long dy = record.tpY - (long) position.y;
+                long distance = dx * dx + dy * dy + dz * dz;
+                if (distance < recordBestDist) {
+                    recordBestDist = distance;
+                    recordBest = new BlockVector3(x, record.tpY, z);
+                }
+            }
+
+            if (!anyValidBlock) {
+                iterator.remove();
+                dirty = true;
+                continue;
+            }
+
+            if (recordBest != null && recordBestDist < nearestDistance) {
+                nearestDistance = recordBestDist;
+                nearest = recordBest;
+            }
+        }
+        return nearest;
     }
 
     /**

@@ -1,8 +1,10 @@
 package org.powernukkitx.level.generator.densityfunction;
 
 import org.powernukkitx.level.generator.noise.minecraft.perlin.OctavePerlinNoiseSampler;
+import org.powernukkitx.level.generator.noise.minecraft.utils.MathHelper;
 import org.powernukkitx.math.NukkitMath;
 import org.powernukkitx.utils.random.RandomSourceProvider;
+import org.powernukkitx.utils.random.Xoroshiro128;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -33,6 +35,18 @@ public final class DensityBase3dNoise {
             double yFactor,
             double smearScaleMultiplier
     ) {
+        if (random instanceof Xoroshiro128) {
+            return new OldBlendedNoise(
+                    new OctavePerlinNoiseSampler(random, 16),
+                    new OctavePerlinNoiseSampler(random, 16),
+                    new OctavePerlinNoiseSampler(random, 8),
+                    xzScale,
+                    yScale,
+                    xzFactor,
+                    yFactor,
+                    smearScaleMultiplier
+            );
+        }
         return new OldBlendedNoise(
                 new OctavePerlinNoiseSampler(random.fork(), LIMIT_OCTAVES),
                 new OctavePerlinNoiseSampler(random.fork(), LIMIT_OCTAVES),
@@ -87,12 +101,13 @@ public final class DensityBase3dNoise {
             for (int octave = 0; octave < mainNoise.getCount(); octave++) {
                 var sampler = mainNoise.getOctave(octave);
                 if (sampler != null) {
+                    double sy = MathHelper.maintainPrecision(y * mainScaledY * frequency);
                     mainValue += sampler.sample(
-                            x * mainScaledXZ * frequency,
-                            y * mainScaledY * frequency,
-                            z * mainScaledXZ * frequency,
+                            MathHelper.maintainPrecision(x * mainScaledXZ * frequency),
+                            sy,
+                            MathHelper.maintainPrecision(z * mainScaledXZ * frequency),
                             smearScale * frequency,
-                            y * mainScaledY * frequency
+                            sy
                     ) / frequency;
                 }
                 frequency /= 2.0;
@@ -108,9 +123,9 @@ public final class DensityBase3dNoise {
 
             int octaveCount = Math.min(minLimitNoise.getCount(), maxLimitNoise.getCount());
             for (int octave = 0; octave < octaveCount; octave++) {
-                double sampleX = x * scaledXZ * frequency;
-                double sampleY = y * scaledY * frequency;
-                double sampleZ = z * scaledXZ * frequency;
+                double sampleX = MathHelper.maintainPrecision(x * scaledXZ * frequency);
+                double sampleY = MathHelper.maintainPrecision(y * scaledY * frequency);
+                double sampleZ = MathHelper.maintainPrecision(z * scaledXZ * frequency);
                 double sampleSmear = smearScale * frequency;
 
                 if (!useOnlyMax) {

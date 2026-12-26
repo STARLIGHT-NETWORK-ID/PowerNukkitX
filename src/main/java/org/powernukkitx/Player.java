@@ -1032,27 +1032,42 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
                     getServer().getPluginManager().callEvent(ev);
 
                     if (!ev.isCancelled()) {
-                        final Position newPos = PortalHelper.convertPosBetweenEndAndOverworld(this, ev.getDestinationLevel());
-                        if (newPos != null) {
-                            if (newPos.getLevel().getDimension() == Level.DIMENSION_THE_END) {
-                                if (teleport(newPos, TeleportCause.END_PORTAL)) {
-                                    newPos.getLevel().getScheduler().scheduleDelayedTask(new Task() {
-                                        @Override
-                                        public void onRun(int currentTick) {
-                                            // dirty hack to make sure chunks are loaded and generated before spawning player
-                                            teleport(newPos, TeleportCause.END_PORTAL);
-                                            BlockEndPortal.spawnObsidianPlatform(newPos);
-                                        }
-                                    }, 5);
+                        Position newPos = PortalHelper.convertPosBetweenEndAndOverworld(this, ev.getDestinationLevel());
+                        if (newPos != null && newPos.getLevel() != null) {
+                            Level destLevel = newPos.getLevel();
+                            if (destLevel.getDimension() == Level.DIMENSION_THE_END) {
+                                // Synchronously generate the obsidian platform chunks BEFORE single teleport
+                                for (int cx = (newPos.getFloorX() - 2) >> 4; cx <= (newPos.getFloorX() + 2) >> 4; cx++) {
+                                    for (int cz = (newPos.getFloorZ() - 2) >> 4; cz <= (newPos.getFloorZ() + 2) >> 4; cz++) {
+                                        destLevel.syncGenerateChunkFully(cx, cz);
+                                    }
                                 }
-                            } else if (this.hasSeenCredits) {
-                                teleport(newPos, TeleportCause.END_PORTAL);
-                            } else if (!this.showingCredits) {
-                                PlayerShowCreditsEvent playerShowCreditsEvent = new PlayerShowCreditsEvent(this);
-                                this.getServer().getPluginManager().callEvent(playerShowCreditsEvent);
-                                if (!playerShowCreditsEvent.isCancelled()) {
-                                    this.pendingEndPortalDestination = ev.getDestinationLevel();
-                                    this.showCredits();
+                                BlockEndPortal.spawnObsidianPlatform(newPos);
+                                Position spawnSpot = new Position(
+                                        newPos.getFloorX() + 0.5,
+                                        newPos.getFloorY(),
+                                        newPos.getFloorZ() + 0.5,
+                                        destLevel
+                                );
+                                teleport(spawnSpot, TeleportCause.END_PORTAL);
+                            } else {
+                                // Leaving The End -> return to Overworld bed/respawn if valid, otherwise Overworld safe spawn
+                                Position respawn = this.getRespawnPosition();
+                                if (respawn != null && respawn.getLevel() != null
+                                        && respawn.getLevel().getDimension() == Level.DIMENSION_OVERWORLD) {
+                                    newPos = respawn;
+                                    destLevel = respawn.getLevel();
+                                }
+                                destLevel.syncGenerateChunkFully(newPos.getChunkX(), newPos.getChunkZ());
+                                if (this.hasSeenCredits) {
+                                    teleport(newPos, TeleportCause.END_PORTAL);
+                                } else if (!this.showingCredits) {
+                                    PlayerShowCreditsEvent playerShowCreditsEvent = new PlayerShowCreditsEvent(this);
+                                    this.getServer().getPluginManager().callEvent(playerShowCreditsEvent);
+                                    if (!playerShowCreditsEvent.isCancelled()) {
+                                        this.pendingEndPortalDestination = destLevel;
+                                        this.showCredits();
+                                    }
                                 }
                             }
                         }
@@ -1064,7 +1079,9 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         }
 
         if (portal) {
-            if ((this.isCreative() || this.isSpectator()) && this.inPortalTicks < 80) {
+            if (this.portalCooldown > 0) {
+                this.inPortalTicks = 81;
+            } else if ((this.isCreative() || this.isSpectator()) && this.inPortalTicks < 80) {
                 this.inPortalTicks = 80;
             } else {
                 this.inPortalTicks++;

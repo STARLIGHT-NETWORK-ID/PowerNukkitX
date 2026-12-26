@@ -250,7 +250,7 @@ public class NormalSurfaceOverwriteStage extends GenerateStage {
             }
         }
         int offset = Math.round(holder.getClayBandsOffsetNoise().getValue(worldX, 0.0, worldZ) * 4.0f);
-        return bands[(y + offset + bands.length) % bands.length];
+        return bands[Math.floorMod(y + offset, bands.length)];
     }
 
     private static void generateBands(long seed, BlockState[] bands) {

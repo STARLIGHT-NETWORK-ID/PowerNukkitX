@@ -41,13 +41,21 @@ public final class PortalHelper implements BlockID {
      * A radius of 128 blocks roughly mirrors vanilla Minecraft's portal search behavior and provides a
      * balance between finding nearby portals and keeping the block scan performant on large worlds.
      */
-    private static final int PORTAL_SEARCH_RADIUS = 128;
+    private static final int OVERWORLD_PORTAL_SEARCH_RADIUS = 128;
+    private static final int NETHER_PORTAL_SEARCH_RADIUS = 16;
+    private static final int FALLBACK_OVERWORLD_SCAN_RADIUS = 48;
+
+    private static int searchRadiusFor(Level level) {
+        return level.getDimension() == DIMENSION_NETHER
+                ? NETHER_PORTAL_SEARCH_RADIUS
+                : OVERWORLD_PORTAL_SEARCH_RADIUS;
+    }
 
     /**
      * Spawns a Nether portal at the given position.
      * The portal is built with obsidian and air blocks, and the portal blocks are placed inside.
      *
-     * @param pos The position where the portal should be spawned (bottom center of the frame).
+     * @param pos The position where the portal should be spawned (bottom-left interior floor anchor).
      */
     public static void spawnPortal(Position pos) {
         if (pos == null || pos.level == null) {
@@ -55,26 +63,35 @@ public final class PortalHelper implements BlockID {
             return;
         }
         Level lvl = pos.level;
-        int x = pos.getFloorX();
-        int y = pos.getFloorY();
-        int z = pos.getFloorZ();
+        int baseX = pos.getFloorX();
+        int baseY = pos.getFloorY();
+        int baseZ = pos.getFloorZ();
+
+        // Ensure chunks covering the portal frame and cleared area are loaded
+        for (int cx = (baseX - 2) >> 4; cx <= (baseX + 3) >> 4; cx++) {
+            for (int cz = (baseZ - 2) >> 4; cz <= (baseZ + 2) >> 4; cz++) {
+                lvl.loadChunk(cx, cz, true);
+            }
+        }
 
         Block obsidian = Block.get(OBSIDIAN);
         Block netherPortal = Block.get(PORTAL).setPropertyValue(CommonBlockProperties.PORTAL_AXIS, PortalAxis.X);
-        for (int xx = -2; xx <= 4; xx++) {
-            for (int yy = -1; yy <= 5; yy++) {
-                for (int zz = -1; zz <= 1; zz++) {
+        int x = baseX - 1;
+        int y = baseY;
+        int z = baseZ - 1;
+
+        // Clear a 4x4x3 safe chamber around the portal (keeping bedrock untouched)
+        for (int xx = 0; xx <= 3; xx++) {
+            for (int yy = 1; yy <= 4; yy++) {
+                for (int zz = 0; zz <= 2; zz++) {
                     Block block = lvl.getBlock(x + xx, y + yy, z + zz);
-                    if (block.getId() != BlockID.BEDROCK) {
+                    if (!BlockID.BEDROCK.equals(block.getId())) {
                         lvl.setBlock(x + xx, y + yy, z + zz, Block.get(AIR), false, true);
                     }
                 }
             }
         }
-        // Shift portal so target build location becomes center of cleared location
-        x -= 1;
-        z -= 1;
-        // Build the frame (bottom)
+        // Build solid obsidian floor apron (z = baseZ - 1, baseZ, baseZ + 1) so portal is safe over lava or air
         lvl.setBlock(x + 1, y, z, obsidian, false, true);
         lvl.setBlock(x + 2, y, z, obsidian, false, true);
         z++;
@@ -86,7 +103,7 @@ public final class PortalHelper implements BlockID {
         lvl.setBlock(x + 1, y, z, obsidian, false, true);
         lvl.setBlock(x + 2, y, z, obsidian, false, true);
         z--;
-        // Build the sides and portal blocks
+        // Build the sides and portal blocks (portal interior at baseX..baseX+1, baseY+1..baseY+3, baseZ)
         for (int i = 0; i < 3; i++) {
             y++;
             lvl.setBlock(x, y, z, obsidian, false, true);
@@ -104,14 +121,14 @@ public final class PortalHelper implements BlockID {
         if (lvl.getPortalManager() != null) {
             lvl.getPortalManager().registerPortal(
                     lvl,
-                    new BlockVector3(pos.getFloorX(), pos.getFloorY() + 1, pos.getFloorZ()),
+                    new BlockVector3(baseX, baseY + 1, baseZ),
                     2, 3, 1, 0
             );
         }
     }
 
     /**
-     * Finds the nearest valid portal block within a search radius around the given position.
+     * Finds the nearest valid portal block within a dimension-appropriate search radius around the given position.
      *
      * @param currentPos The position from which to search.
      * @return An Optional containing the nearest portal block position, or empty if none found.
@@ -121,23 +138,29 @@ public final class PortalHelper implements BlockID {
             log.warn("Cannot search for portal: position or level is null");
             return Optional.empty();
         }
-        var portalManager = currentPos.level.getPortalManager();
+        Level level = currentPos.level;
+        int radius = searchRadiusFor(level);
+        var portalManager = level.getPortalManager();
         if (portalManager != null) {
-            BlockVector3 portal = portalManager.findNearest(
-                    currentPos.level.getDimension(),
+            BlockVector3 portal = portalManager.findNearestValid(
+                    level,
                     currentPos.asBlockVector3(),
-                    PORTAL_SEARCH_RADIUS
+                    radius
             );
-            return portal == null
-                    ? Optional.empty()
-                    : Optional.of(new Position(portal.x, portal.y, portal.z, currentPos.level));
+            if (portal != null) {
+                return Optional.of(new Position(portal.x, portal.y, portal.z, level));
+            }
         }
 
+        // Fallback scan for any valid portal blocks not registered in PortalManager
+        int scanRadius = level.getDimension() == DIMENSION_NETHER
+                ? NETHER_PORTAL_SEARCH_RADIUS
+                : FALLBACK_OVERWORLD_SCAN_RADIUS;
         AxisAlignedBB searchBox = new SimpleAxisAlignedBB(
-                new Vector3(currentPos.getFloorX() - PORTAL_SEARCH_RADIUS, currentPos.level.getDimensionData().getMinHeight(), currentPos.getFloorZ() - PORTAL_SEARCH_RADIUS),
-                new Vector3(currentPos.getFloorX() + PORTAL_SEARCH_RADIUS, currentPos.level.getDimensionData().getMaxHeight(), currentPos.getFloorZ() + PORTAL_SEARCH_RADIUS));
+                new Vector3(currentPos.getFloorX() - scanRadius, level.getDimensionData().getMinHeight(), currentPos.getFloorZ() - scanRadius),
+                new Vector3(currentPos.getFloorX() + scanRadius, level.getDimensionData().getMaxHeight(), currentPos.getFloorZ() + scanRadius));
         BiPredicate<BlockVector3, BlockState> isPortal = (pos, state) -> Objects.equals(state.getIdentifier(), BlockID.PORTAL);
-        List<Block> blocks = currentPos.level.scanBlocks(searchBox, isPortal);
+        List<Block> blocks = level.scanBlocks(searchBox, isPortal);
         if (blocks.isEmpty()) {
             return Optional.empty();
         }
@@ -175,96 +198,137 @@ public final class PortalHelper implements BlockID {
             log.warn("Cannot convert position: position or level is null");
             return null;
         }
-        int scale = current.level.getNetherScale();
+        int scale = Math.max(1, current.level.getNetherScale());
 
-        DimensionData dimensionData;
         if (current.level.getDimension() == DIMENSION_OVERWORLD) {
-            dimensionData = DimensionEnum.NETHER.getDimensionData();
             Level netherLevel = destination;
             if (netherLevel == null || netherLevel.getProvider() == null || netherLevel.getDimension() != DIMENSION_NETHER)
                 return null;
-            
-            // Converts coordinates using the configurable nether scale
-            int x = current.getFloorX() / scale;
-            int z = current.getFloorZ() / scale;
 
-            /* Prevent portal overlap when Nether scale is 1:1.
-            * Without this offset, portals may generate at identical coordinates
-            * in both dimensions, causing immediate teleport loops. 
-            */
+            int x = Math.floorDiv(current.getFloorX(), scale);
+            int z = Math.floorDiv(current.getFloorZ(), scale);
             if (scale == 1) {
                 x += 2;
                 z += 2;
             }
-            // Nether Roof begins at y=121 setting a hard limit for 115 allows for a 5 block space to 120, never reaching bedrock.
-            int y = Math.min(netherLevel.getHighestBlockAt(x, z),115);
+            int hintY = NukkitMath.clamp(current.getFloorY(), 32, 108);
 
-            for (int i = y; i > netherLevel.getMinHeight() + 2; i--) {
-                Block ground = netherLevel.getBlock(x, i - 1, z);
-                boolean space = netherLevel.getBlock(x, i, z).isAir() &&
-                        netherLevel.getBlock(x, i + 1, z).isAir() &&
-                        netherLevel.getBlock(x, i + 2, z).isAir() &&
-                        netherLevel.getBlock(x, i + 3, z).isAir() &&
-                        netherLevel.getBlock(x, i + 4, z).isAir();
-                if (space
-                        && ground.isSolid()
-                        && ground.getId() != BlockID.LAVA
-                        && ground.getId() != BlockID.BEDROCK) {
-                    y = i;
-                    break;
-                }
+            // First check for an existing valid portal within vanilla Nether radius (16 blocks)
+            Optional<Position> existing = getNearestValidPortal(new Position(x, hintY, z, netherLevel));
+            if (existing.isPresent()) {
+                return existing.get();
             }
-            
-            Position target = new Position(
-                    x,
-                    NukkitMath.clamp(y, dimensionData.getMinHeight(), dimensionData.getMaxHeight()) + 1,
-                    z,
-                    netherLevel);
-            
-            Optional<Position> portal = getNearestValidPortal(target);
-            if (portal.isPresent()) {
-                return portal.get();
+
+            netherLevel.syncGenerateChunkFully(x >> 4, z >> 4);
+            Position safeSpot = findSafeNetherPortalSpot(netherLevel, x, hintY, z);
+            if (safeSpot != null) {
+                return safeSpot;
             }
-            return target;
+            // Fallback over open lava sea or solid netherrack: place safely at y=70 with obsidian apron
+            return new Position(x, 70, z, netherLevel);
         } else if (current.level.getDimension() == Level.DIMENSION_NETHER) {
-
-            dimensionData = DimensionEnum.OVERWORLD.getDimensionData();
             Level overworldLevel = destination;
             if (overworldLevel == null || overworldLevel.getProvider() == null || overworldLevel.getDimension() != DIMENSION_OVERWORLD)
                 return null;
             int x = current.getFloorX() * scale;
             int z = current.getFloorZ() * scale;
+            int hintY = NukkitMath.clamp(current.getFloorY(), 64, 240);
 
-            int y = overworldLevel.getHighestBlockAt(x, z);
-
-            for (int i = y; i > overworldLevel.getMinHeight() + 2; i--) {
-                Block ground = overworldLevel.getBlock(x, i - 1, z);
-                boolean space = overworldLevel.getBlock(x, i, z).isAir() &&
-                        overworldLevel.getBlock(x, i + 1, z).isAir() &&
-                        overworldLevel.getBlock(x, i + 2, z).isAir() &&
-                        overworldLevel.getBlock(x, i + 3, z).isAir() &&
-                        overworldLevel.getBlock(x, i + 4, z).isAir();
-                if (space
-                        && ground.isSolid()
-                        && ground.getId() != BlockID.WATER
-                        && ground.getId() != BlockID.LAVA) {
-                    y = i;
-                    break;
-                }
+            Optional<Position> existing = getNearestValidPortal(new Position(x, hintY, z, overworldLevel));
+            if (existing.isPresent()) {
+                return existing.get();
             }
 
-            Position target = new Position(
-                    x,
-                    NukkitMath.clamp(y, dimensionData.getMinHeight(), dimensionData.getMaxHeight()) + 1,
-                    z,
-                    overworldLevel);
-            
-            // Use existing portal instead of spawning a new one
-            Optional<Position> portal = getNearestValidPortal(target);
-            return portal.orElse(target);
+            overworldLevel.syncGenerateChunkFully(x >> 4, z >> 4);
+            Position safeSpot = findSafeOverworldPortalSpot(overworldLevel, x, z);
+            if (safeSpot != null) {
+                return safeSpot;
+            }
+            int fallbackY = Math.max(64, Math.min(overworldLevel.getMaxHeight() - 8, overworldLevel.getHighestBlockAt(x, z)));
+            return new Position(x, fallbackY, z, overworldLevel);
         } else {
             throw new IllegalArgumentException("Position must be in Nether or Overworld!");
         }
+    }
+
+    private static Position findSafeNetherPortalSpot(Level level, int centerX, int preferredY, int centerZ) {
+        Position best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int radius = 0; radius <= 16; radius += 2) {
+            for (int dx = -radius; dx <= radius; dx += 2) {
+                for (int dz = -radius; dz <= radius; dz += 2) {
+                    if (radius > 0 && Math.abs(dx) != radius && Math.abs(dz) != radius) continue;
+                    int x = centerX + dx;
+                    int z = centerZ + dz;
+                    level.syncGenerateChunk(x >> 4, z >> 4);
+                    for (int y = 112; y >= 32; y--) {
+                        if (isValidPortalBase(level, x, y, z, true)) {
+                            double score = dx * dx + dz * dz + Math.abs(y - preferredY) * 0.5;
+                            if (score < bestScore) {
+                                bestScore = score;
+                                best = new Position(x, y, z, level);
+                            }
+                            if (radius == 0 && Math.abs(y - preferredY) <= 12) {
+                                return best;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
+        }
+        return null;
+    }
+
+    private static Position findSafeOverworldPortalSpot(Level level, int centerX, int centerZ) {
+        for (int radius = 0; radius <= 16; radius += 2) {
+            for (int dx = -radius; dx <= radius; dx += 2) {
+                for (int dz = -radius; dz <= radius; dz += 2) {
+                    if (radius > 0 && Math.abs(dx) != radius && Math.abs(dz) != radius) continue;
+                    int x = centerX + dx;
+                    int z = centerZ + dz;
+                    level.syncGenerateChunk(x >> 4, z >> 4);
+                    int topY = Math.min(level.getMaxHeight() - 8, level.getHighestBlockAt(x, z));
+                    for (int y = Math.max(62, topY); y >= Math.max(level.getMinHeight() + 4, 56); y--) {
+                        if (isValidPortalBase(level, x, y, z, false)) {
+                            return new Position(x, y, z, level);
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isValidPortalBase(Level level, int x, int y, int z, boolean isNether) {
+        Block ground0 = level.getBlock(x, y, z);
+        Block ground1 = level.getBlock(x + 1, y, z);
+        if (!isSafeFloor(ground0, isNether) || !isSafeFloor(ground1, isNether)) {
+            return false;
+        }
+        for (int dx = 0; dx <= 1; dx++) {
+            for (int dy = 1; dy <= 4; dy++) {
+                Block above = level.getBlock(x + dx, y + dy, z);
+                if (!above.isAir()) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSafeFloor(Block block, boolean isNether) {
+        if (block == null || !block.isSolid()) return false;
+        String id = block.getId();
+        if (BlockID.LAVA.equals(id) || BlockID.FLOWING_LAVA.equals(id)
+                || BlockID.WATER.equals(id) || BlockID.FLOWING_WATER.equals(id)
+                || BlockID.BEDROCK.equals(id)) {
+            return false;
+        }
+        return !isNether || !BlockID.MAGMA.equals(id);
     }
 
     /**

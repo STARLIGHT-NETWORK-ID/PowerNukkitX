@@ -331,6 +331,8 @@ public class CaveGenerateFeature extends GenerateFeature {
                 }
 
                 boolean grassFound = false;
+                boolean carvedTop = false;
+                int topHeight = chunk.getHeightMap(xx, zz);
                 for (int yy = yTo; yy > yFrom; yy--) {
                     double yd = (yy - 0.5D - y) * invVerticalRadius;
                     if (yd <= floorLevel || horizontalSq + yd * yd >= 1.0D) {
@@ -338,7 +340,11 @@ public class CaveGenerateFeature extends GenerateFeature {
                     }
 
                     BlockState currentState = chunk.getBlockState(xx, yy, zz);
-                    if (GRASS_BLOCK_ID.equals(currentState.getIdentifier())) {
+                    String currentId = currentState.getIdentifier();
+                    if (BlockID.BEDROCK.equals(currentId) || LIQUID_BLOCK_IDS.contains(currentId)) {
+                        continue;
+                    }
+                    if (GRASS_BLOCK_ID.equals(currentId)) {
                         grassFound = true;
                     }
 
@@ -349,9 +355,19 @@ public class CaveGenerateFeature extends GenerateFeature {
                     } else {
                         if (currentState != BlockAir.STATE) {
                             chunk.setBlockState(xx, yy, zz, BlockAir.STATE);
+                            if (yy >= topHeight - 1) {
+                                carvedTop = true;
+                            }
                         }
                         restoreSurfaceIfNeeded(chunk, xx, yy - 1, zz, grassFound);
                     }
+                }
+                if (carvedTop) {
+                    int newTop = topHeight - 1;
+                    while (newTop > minY && chunk.getBlockState(xx, newTop, zz) == BlockAir.STATE) {
+                        newTop--;
+                    }
+                    chunk.setHeightMap(xx, zz, newTop + 1);
                 }
             }
         }

@@ -97,7 +97,7 @@ public interface DensityFunction {
         private record NormalNoiseAdapter(NormalNoise noise) implements NoiseSampler {
             @Override
             public double getValue(double x, double y, double z) {
-                return noise.getValue(x, y, z);
+                return noise.getValueDouble(x, y, z);
             }
 
             @Override

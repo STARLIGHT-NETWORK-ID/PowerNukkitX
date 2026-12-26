@@ -13,6 +13,7 @@ import org.powernukkitx.level.generator.noise.f.SimplexF;
 import org.powernukkitx.level.generator.noise.minecraft.noise.NormalNoise;
 import org.powernukkitx.level.generator.noise.minecraft.simplex.SimplexNoise;
 import org.powernukkitx.utils.random.RandomSourceProvider;
+import org.powernukkitx.utils.random.Xoroshiro128;
 import lombok.Getter;
 
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import java.util.List;
 @Getter
 public class NormalObjectHolder extends RandomizedObjectHolder {
 
+    private final Xoroshiro128.PositionalRandomFactory positional;
     private BiomeHolder biomeHolder;
     private TerrainHolder terrainHolder;
     private SurfaceHolder surfaceHolder;
@@ -29,11 +31,19 @@ public class NormalObjectHolder extends RandomizedObjectHolder {
 
     public NormalObjectHolder(RandomSourceProvider randomSourceProvider) {
         super(randomSourceProvider);
-        this.biomeHolder = new BiomeHolder(randomSourceProvider);
-        this.terrainHolder = new TerrainHolder(randomSourceProvider);
-        this.surfaceHolder = new SurfaceHolder(randomSourceProvider);
-        this.surfaceOverwriteHolder = new SurfaceOverwriteHolder(randomSourceProvider);
+        Xoroshiro128 root = (randomSourceProvider instanceof Xoroshiro128 x)
+                ? x.identical()
+                : new Xoroshiro128(randomSourceProvider.getSeed());
+        this.positional = root.forkPositional();
+        this.biomeHolder = new BiomeHolder(randomSourceProvider, this.positional);
+        this.terrainHolder = new TerrainHolder(randomSourceProvider, this.positional);
+        this.surfaceHolder = new SurfaceHolder(randomSourceProvider, this.positional);
+        this.surfaceOverwriteHolder = new SurfaceOverwriteHolder(randomSourceProvider, this.positional);
         this.featureHolder = new FeatureHolder(randomSourceProvider);
+    }
+
+    private static NormalNoise noise(Xoroshiro128.PositionalRandomFactory pos, String id, int firstOctave, double... amplitudes) {
+        return new NormalNoise(pos.fromHashOf(id), firstOctave, amplitudes);
     }
 
     @Getter
@@ -95,10 +105,10 @@ public class NormalObjectHolder extends RandomizedObjectHolder {
         private MultiMaterial multiMaterial;
         private final ThreadLocal<Aquifer> aquifer = new ThreadLocal<>();
 
-        public TerrainHolder(RandomSourceProvider randomSourceProvider) {
+        public TerrainHolder(RandomSourceProvider randomSourceProvider, Xoroshiro128.PositionalRandomFactory pos) {
             super(randomSourceProvider);
-            this.surfaceNoise = new NormalNoise(randomSourceProvider.identical(), -6, new float[]{1f, 1f, 1f});
-            this.jagged = new NormalNoise(randomSourceProvider.identical(), -16, new float[]{1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f});
+            this.surfaceNoise = noise(pos, "minecraft:surface", -6, 1, 1, 1);
+            this.jagged = noise(pos, "minecraft:jagged", -16, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
             BiomeHolder noises = NormalObjectHolder.this.getBiomeHolder();
 
             NormalNoise shiftNoise = noises.getOffsetNoise();
@@ -136,35 +146,35 @@ public class NormalObjectHolder extends RandomizedObjectHolder {
             depth = DensityDepth.overworldDepth(offset);
             factor = DensityFactor.overworldFactor(continents, erosion, ridges, ridgesFolded);
             jaggedness = DensityJaggedness.overworldJaggedness(continents, erosion, ridges, ridgesFolded);
-            base3d = DensityBase3dNoise.overworld(randomSourceProvider.identical());
-            barrierNoise = new NormalNoise(randomSourceProvider.fork(), -3, new float[]{1f, 1f, 1f});
-            fluidLevelFloodednessNoise = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f, 1f, 0f, 1f});
-            fluidLevelSpreadNoise = new NormalNoise(randomSourceProvider.fork(), -5, new float[]{1f, 1f, 1f});
-            lavaNoise = new NormalNoise(randomSourceProvider.fork(), -1, new float[]{1f, 1f});
-            pillar = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f, 1f});
-            pillarRareness = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            pillarThickness = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            spaghetti2d = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f});
-            spaghetti2dElevation = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            spaghetti2dModulator = new NormalNoise(randomSourceProvider.fork(), -11, new float[]{1f});
-            spaghetti2dThickness = new NormalNoise(randomSourceProvider.fork(), -11, new float[]{1f});
-            spaghetti3dFirst = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f});
-            spaghetti3dSecond = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f});
-            spaghetti3dRarity = new NormalNoise(randomSourceProvider.fork(), -11, new float[]{1f});
-            spaghetti3dThickness = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            spaghettiRoughness = new NormalNoise(randomSourceProvider.fork(), -5, new float[]{1f});
-            spaghettiRoughnessModulator = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            caveEntrance = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{0.4f, 0.5f, 1f});
-            caveLayer = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            caveCheese = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{0.5f, 1f, 2f, 1f, 2f, 1f, 0f, 2f, 0f});
-            noodle = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            noodleThickness = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            noodleRidgeA = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f});
-            noodleRidgeB = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f});
-            veinToggleNoise = new NormalNoise(randomSourceProvider.fork(), -8, new float[]{1f});
-            veinANoise = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f});
-            veinBNoise = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{1f});
-            oreGapNoise = new NormalNoise(randomSourceProvider.fork(), -5, new float[]{1f});
+            base3d = DensityBase3dNoise.overworld(pos.fromHashOf("minecraft:terrain"));
+            barrierNoise = noise(pos, "minecraft:aquifer_barrier", -3, 1);
+            fluidLevelFloodednessNoise = noise(pos, "minecraft:aquifer_fluid_level_floodedness", -7, 1);
+            fluidLevelSpreadNoise = noise(pos, "minecraft:aquifer_fluid_level_spread", -5, 1);
+            lavaNoise = noise(pos, "minecraft:aquifer_lava", -1, 1);
+            pillar = noise(pos, "minecraft:pillar", -7, 1, 1);
+            pillarRareness = noise(pos, "minecraft:pillar_rareness", -8, 1);
+            pillarThickness = noise(pos, "minecraft:pillar_thickness", -8, 1);
+            spaghetti2d = noise(pos, "minecraft:spaghetti_2d", -7, 1);
+            spaghetti2dElevation = noise(pos, "minecraft:spaghetti_2d_elevation", -8, 1);
+            spaghetti2dModulator = noise(pos, "minecraft:spaghetti_2d_modulator", -11, 1);
+            spaghetti2dThickness = noise(pos, "minecraft:spaghetti_2d_thickness", -11, 1);
+            spaghetti3dFirst = noise(pos, "minecraft:spaghetti_3d_1", -7, 1);
+            spaghetti3dSecond = noise(pos, "minecraft:spaghetti_3d_2", -7, 1);
+            spaghetti3dRarity = noise(pos, "minecraft:spaghetti_3d_rarity", -11, 1);
+            spaghetti3dThickness = noise(pos, "minecraft:spaghetti_3d_thickness", -8, 1);
+            spaghettiRoughness = noise(pos, "minecraft:spaghetti_roughness", -5, 1);
+            spaghettiRoughnessModulator = noise(pos, "minecraft:spaghetti_roughness_modulator", -8, 1);
+            caveEntrance = noise(pos, "minecraft:cave_entrance", -7, 0.4, 0.5, 1);
+            caveLayer = noise(pos, "minecraft:cave_layer", -8, 1);
+            caveCheese = noise(pos, "minecraft:cave_cheese", -8, 0.5, 1, 2, 1, 2, 1, 0, 2, 0);
+            noodle = noise(pos, "minecraft:noodle", -8, 1);
+            noodleThickness = noise(pos, "minecraft:noodle_thickness", -8, 1);
+            noodleRidgeA = noise(pos, "minecraft:noodle_ridge_a", -7, 1);
+            noodleRidgeB = noise(pos, "minecraft:noodle_ridge_b", -7, 1);
+            veinToggleNoise = noise(pos, "minecraft:ore_veininess", -8, 1);
+            veinANoise = noise(pos, "minecraft:ore_vein_a", -7, 1);
+            veinBNoise = noise(pos, "minecraft:ore_vein_b", -7, 1);
+            oreGapNoise = noise(pos, "minecraft:ore_gap", -5, 1);
 
             slopedCheese = DensitySlopedCheese.overworldSlopedCheese(
                     depth, jaggedness, factor, base3d, jaggedNoise
@@ -260,10 +270,12 @@ public class NormalObjectHolder extends RandomizedObjectHolder {
     public static class SurfaceHolder extends RandomizedObjectHolder {
 
         private NormalNoise noise;
+        private NormalNoise secondaryNoise;
 
-        public SurfaceHolder(RandomSourceProvider randomSourceProvider) {
+        public SurfaceHolder(RandomSourceProvider randomSourceProvider, Xoroshiro128.PositionalRandomFactory pos) {
             super(randomSourceProvider);
-            this.noise = new NormalNoise(randomSourceProvider.identical(), -6, new float[] {1f, 1f, 1f});
+            this.noise = noise(pos, "minecraft:surface", -6, 1, 1, 1);
+            this.secondaryNoise = noise(pos, "minecraft:surface_secondary", -6, 1, 1, 0, 1);
         }
     }
 
@@ -271,6 +283,7 @@ public class NormalObjectHolder extends RandomizedObjectHolder {
     public static class SurfaceOverwriteHolder extends RandomizedObjectHolder {
 
         private NormalNoise surfaceNoise;
+        private NormalNoise surfaceSecondaryNoise;
         private NormalNoise swampNoise;
         private NormalNoise clayBandsOffsetNoise;
         private NormalNoise badlandsPillarNoise;
@@ -279,19 +292,30 @@ public class NormalObjectHolder extends RandomizedObjectHolder {
         private NormalNoise icebergPillarNoise;
         private NormalNoise icebergPillarRoofNoise;
         private NormalNoise icebergSurfaceNoise;
+        private NormalNoise calciteNoise;
+        private NormalNoise gravelNoise;
+        private NormalNoise packedIceNoise;
+        private NormalNoise iceNoise;
+        private NormalNoise powderSnowNoise;
         private org.powernukkitx.block.BlockState[] clayBandsCache;
 
-        public SurfaceOverwriteHolder(RandomSourceProvider randomSourceProvider) {
+        public SurfaceOverwriteHolder(RandomSourceProvider randomSourceProvider, Xoroshiro128.PositionalRandomFactory pos) {
             super(randomSourceProvider);
-            this.surfaceNoise = new NormalNoise(randomSourceProvider.identical(), -6, new float[]{1f, 1f, 1f});
-            this.swampNoise = new NormalNoise(randomSourceProvider.identical(), -2, new float[]{1f});
-            this.clayBandsOffsetNoise = new NormalNoise(randomSourceProvider.identical(), -8, new float[]{1f});
-            this.badlandsPillarNoise = new NormalNoise(randomSourceProvider.identical(), -2, new float[]{1f, 1f, 1f});
-            this.badlandsPillarRoofNoise = new NormalNoise(randomSourceProvider.identical(), -8, new float[]{1f});
-            this.badlandsSurfaceNoise = new NormalNoise(randomSourceProvider.identical(), -6, new float[]{1f, 1f, 1f});
-            this.icebergPillarNoise = new NormalNoise(randomSourceProvider.identical(), -6, new float[]{1f, 1f, 1f, 1f});
-            this.icebergPillarRoofNoise = new NormalNoise(randomSourceProvider.identical(), -3, new float[]{1f});
-            this.icebergSurfaceNoise = new NormalNoise(randomSourceProvider.identical(), -6, new float[]{1f, 1f, 1f});
+            this.surfaceNoise = noise(pos, "minecraft:surface", -6, 1, 1, 1);
+            this.surfaceSecondaryNoise = noise(pos, "minecraft:surface_secondary", -6, 1, 1, 0, 1);
+            this.swampNoise = noise(pos, "minecraft:surface_swamp", -2, 1);
+            this.clayBandsOffsetNoise = noise(pos, "minecraft:clay_bands_offset", -8, 1);
+            this.badlandsPillarNoise = noise(pos, "minecraft:badlands_pillar", -2, 1, 1, 1, 1);
+            this.badlandsPillarRoofNoise = noise(pos, "minecraft:badlands_pillar_roof", -8, 1);
+            this.badlandsSurfaceNoise = noise(pos, "minecraft:badlands_surface", -6, 1, 1, 1);
+            this.icebergPillarNoise = noise(pos, "minecraft:iceberg_pillar", -6, 1, 1, 1, 1);
+            this.icebergPillarRoofNoise = noise(pos, "minecraft:iceberg_pillar_roof", -3, 1);
+            this.icebergSurfaceNoise = noise(pos, "minecraft:iceberg_surface", -6, 1, 1, 1);
+            this.calciteNoise = noise(pos, "minecraft:calcite", -9, 1, 1, 1, 1);
+            this.gravelNoise = noise(pos, "minecraft:gravel", -8, 1, 1, 1, 1);
+            this.packedIceNoise = noise(pos, "minecraft:packed_ice", -7, 1, 1, 1, 1);
+            this.iceNoise = noise(pos, "minecraft:ice", -4, 1, 1, 1, 1);
+            this.powderSnowNoise = noise(pos, "minecraft:powder_snow", -6, 1, 1, 1, 1);
             this.clayBandsCache = new org.powernukkitx.block.BlockState[192];
         }
     }
@@ -330,15 +354,15 @@ public class NormalObjectHolder extends RandomizedObjectHolder {
         private final NormalNoise offsetNoise;
         private final NormalNoise jaggedNoise;
 
-        public BiomeHolder(RandomSourceProvider randomSourceProvider) {
+        public BiomeHolder(RandomSourceProvider randomSourceProvider, Xoroshiro128.PositionalRandomFactory pos) {
             super(randomSourceProvider);
-            continentalNoise = new NormalNoise(randomSourceProvider.fork(), -9, new float[]{ 1, 1, 2, 2, 2, 1, 1, 1, 1 });
-            temperatureNoise = new NormalNoise(randomSourceProvider.fork(), -10 , new float[]{ 1.5f, 0, 1, 0, 0, 0 });
-            humidityNoise = new NormalNoise(randomSourceProvider.fork(), -8 , new float[]{ 1, 1, 0, 0, 0, 0 });
-            erosionNoise = new NormalNoise(randomSourceProvider.fork(), -9, new float[]{ 1, 1, 0, 1, 1 });
-            weirdnessNoise = new NormalNoise(randomSourceProvider.fork(), -7, new float[]{ 1, 2, 1, 0, 0, 0});
-            offsetNoise = new NormalNoise(randomSourceProvider.fork(), -3, new float[]{ 1, 1, 1, 0 });
-            jaggedNoise = new NormalNoise(randomSourceProvider.fork(), -16, new float[] {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1});
+            continentalNoise = noise(pos, "minecraft:continentalness", -9, 1, 1, 2, 2, 2, 1, 1, 1, 1);
+            temperatureNoise = noise(pos, "minecraft:temperature", -10, 1.5, 0, 1, 0, 0, 0);
+            humidityNoise = noise(pos, "minecraft:vegetation", -8, 1, 1, 0, 0, 0, 0);
+            erosionNoise = noise(pos, "minecraft:erosion", -9, 1, 1, 0, 1, 1);
+            weirdnessNoise = noise(pos, "minecraft:ridge", -7, 1, 2, 1, 0, 0, 0);
+            offsetNoise = noise(pos, "minecraft:offset", -3, 1, 1, 1, 0);
+            jaggedNoise = noise(pos, "minecraft:jagged", -16, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
         }
 
     }

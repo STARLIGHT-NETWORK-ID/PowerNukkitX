@@ -2186,27 +2186,42 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
             hasUpdate = true;
         }
 
-        if (this.inPortalTicks == 80 && !isDimensionBound()) { // Handle portal teleport
+        if (this.inPortalTicks == 80 && this.portalCooldown <= 0 && !isDimensionBound()) { // Handle portal teleport
             EntityPortalEnterEvent ev = new EntityPortalEnterEvent(this, PortalType.NETHER);
             getServer().getPluginManager().callEvent(ev);
 
             if (!ev.isCancelled() && (level.getDimension() == Level.DIMENSION_OVERWORLD || level.getDimension() == Level.DIMENSION_NETHER)) {
                 Position newPos = PortalHelper.convertPosBetweenNetherAndOverworld(this, ev.getDestinationLevel());
                 if (newPos != null) {
+                    Level destLevel = newPos.getLevel();
                     IChunk destChunk = newPos.getChunk();
-                    if (destChunk.getGenerationState() != ChunkGenerationState.COMPLETE) {
-                        newPos.getLevel().syncGenerateChunk(destChunk.getX(), destChunk.getZ());
+                    if (destChunk == null || destChunk.getGenerationState() != ChunkGenerationState.COMPLETE) {
+                        destLevel.syncGenerateChunkFully(newPos.getChunkX(), newPos.getChunkZ());
                         newPos = PortalHelper.convertPosBetweenNetherAndOverworld(this, ev.getDestinationLevel());
                     }
                     if (newPos != null) {
-                        // Use Optional for safer portal search
                         Optional<Position> nearestPortalOpt = PortalHelper.getNearestValidPortal(newPos);
                         if (nearestPortalOpt.isPresent()) {
-                            if (teleport(nearestPortalOpt.get().add(0.5, 0, 0.5), PlayerTeleportEvent.TeleportCause.NETHER_PORTAL)) {
+                            Position portalPos = nearestPortalOpt.get();
+                            destLevel.syncGenerateChunkFully(portalPos.getChunkX(), portalPos.getChunkZ());
+                            inPortalTicks = 81;
+                            if (teleport(portalPos.add(0.5, 0.1, 0.5), PlayerTeleportEvent.TeleportCause.NETHER_PORTAL)) {
                                 this.portalCooldown = this.portalCooldownDuration;
                             }
                         } else {
-                            final Position finalPos = newPos.add(1.5, 1, 1.5);
+                            int pcx = newPos.getChunkX();
+                            int pcz = newPos.getChunkZ();
+                            for (int dcx = -1; dcx <= 1; dcx++) {
+                                for (int dcz = -1; dcz <= 1; dcz++) {
+                                    destLevel.syncGenerateChunkFully(pcx + dcx, pcz + dcz);
+                                }
+                            }
+                            final Position finalPos = new Position(
+                                    newPos.getFloorX() + 1.0,
+                                    newPos.getFloorY() + 1.05,
+                                    newPos.getFloorZ() + 0.5,
+                                    destLevel
+                            );
                             inPortalTicks = 81;
                             PortalHelper.spawnPortal(newPos);
                             if (teleport(finalPos, PlayerTeleportEvent.TeleportCause.NETHER_PORTAL)) {

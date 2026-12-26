@@ -53,82 +53,46 @@ public class BiomeMapStage extends GenerateStage {
                 }
             }
         }
-        int[] surfaceBiomeIds = new int[256];
-        int[] caveBiomeIds = new int[256];
-        int[] deepBiomeIds = new int[256];
-
-        for (int index = 0; index < biomes.length; index++) {
-            BiomeResult result = biomes[index];
-            int biomeId = result.getBiomeId();
-            surfaceBiomeIds[index] = biomeId;
-            caveBiomeIds[index] = biomeId;
-            deepBiomeIds[index] = biomeId;
-
-            if (result instanceof OverworldBiomeResult biomeResult) {
-                caveBiomeIds[index] = biomeResult.correct(-26).getBiomeId();
-                biomeResult.reset();
-                deepBiomeIds[index] = biomeResult.correct(-127).getBiomeId();
-                biomeResult.reset();
-            }
-        }
-
         chunk.batchProcess(unsafeChunk -> {
             var assignedBiomeIds = new IntOpenHashSet();
             var featureBiomeIds = new IntOpenHashSet();
-            int[] surfaceMinY = new int[256];
-            int[] caveMinY = new int[256];
+            int[] heights = new int[256];
 
             for (int x = 0; x < 16; x++) {
                 for (int z = 0; z < 16; z++) {
-                    int index = x * 16 + z;
-                    int height = unsafeChunk.getHeightMap(x, z);
-                    int surfaceStart = height - 26;
-                    int caveStart = height - 127;
-                    surfaceMinY[index] = surfaceStart;
-                    caveMinY[index] = caveStart;
-
-                    if (maxHeight >= surfaceStart) {
-                        assignedBiomeIds.add(surfaceBiomeIds[index]);
-                    }
-                    if (Math.max(minHeight, caveStart) <= Math.min(maxHeight, surfaceStart - 1)) {
-                        assignedBiomeIds.add(caveBiomeIds[index]);
-                    }
-                    if (minHeight < caveStart) {
-                        assignedBiomeIds.add(deepBiomeIds[index]);
-                    }
-
-                    int featureMinY = minHeight + 1;
-                    int featureMaxY = Math.min(maxHeight, height - 1);
-                    if (featureMaxY >= featureMinY) {
-                        if (Math.max(featureMinY, surfaceStart) <= featureMaxY) {
-                            featureBiomeIds.add(surfaceBiomeIds[index]);
-                        }
-                        if (Math.max(featureMinY, caveStart) <= Math.min(featureMaxY, surfaceStart - 1)) {
-                            featureBiomeIds.add(caveBiomeIds[index]);
-                        }
-                        if (featureMinY <= Math.min(featureMaxY, caveStart - 1)) {
-                            featureBiomeIds.add(deepBiomeIds[index]);
-                        }
-                    }
+                    heights[x * 16 + z] = unsafeChunk.getHeightMap(x, z);
                 }
             }
 
-            for (int y = maxHeight; y >= minHeight; y--) {
-                ChunkSection section = unsafeChunk.getOrCreateSection(y >> 4);
+            int maxSectionY = maxHeight >> 4;
+            int minSectionY = minHeight >> 4;
+            for (int sectionY = maxSectionY; sectionY >= minSectionY; sectionY--) {
+                ChunkSection section = unsafeChunk.getOrCreateSection(sectionY);
+                int baseY = sectionY << 4;
+                int yStart = Math.max(minHeight, baseY);
+                int yEnd = Math.min(maxHeight, baseY + 15);
+                int midY = (yStart + yEnd) >> 1;
+
                 for (int x = 0; x < 16; x++) {
                     for (int z = 0; z < 16; z++) {
                         int index = x * 16 + z;
+                        int height = heights[index];
+                        BiomeResult result = biomes[index];
                         int biomeId;
-
-                        if (y >= surfaceMinY[index]) {
-                            biomeId = surfaceBiomeIds[index];
-                        } else if (y >= caveMinY[index]) {
-                            biomeId = caveBiomeIds[index];
+                        if (result instanceof OverworldBiomeResult overworldResult) {
+                            biomeId = overworldResult.correct(midY - height).getBiomeId();
+                            overworldResult.reset();
                         } else {
-                            biomeId = deepBiomeIds[index];
+                            biomeId = result.getBiomeId();
                         }
 
-                        section.setBiomeId(x, y & 0x0f, z, biomeId);
+                        assignedBiomeIds.add(biomeId);
+                        if (yStart <= height - 1 && yEnd >= minHeight + 1) {
+                            featureBiomeIds.add(biomeId);
+                        }
+                        for (int y = yStart; y <= yEnd; y++) {
+                            section.setBiomeId(x, y & 0x0f, z, biomeId);
+                        }
                     }
                 }
             }

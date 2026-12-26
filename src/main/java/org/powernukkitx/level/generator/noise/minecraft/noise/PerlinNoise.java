@@ -3,6 +3,7 @@ package org.powernukkitx.level.generator.noise.minecraft.noise;
 import org.powernukkitx.level.generator.noise.minecraft.perlin.PerlinNoiseSampler;
 import org.powernukkitx.level.generator.noise.minecraft.utils.MathHelper;
 import org.powernukkitx.utils.random.RandomSourceProvider;
+import org.powernukkitx.utils.random.Xoroshiro128;
 
 public class PerlinNoise {
     private final PerlinNoiseSampler[] noiseLevels;
@@ -17,23 +18,33 @@ public class PerlinNoise {
         int zeroOctaveIndex = -firstOctave;
         this.noiseLevels = new PerlinNoiseSampler[octaves];
 
-        PerlinNoiseSampler zeroOctave = new PerlinNoiseSampler(random);
-        if (zeroOctaveIndex >= 0 && zeroOctaveIndex < octaves) {
-            double amplitude = amplitudes[zeroOctaveIndex];
-            if (amplitude != 0.0D) {
-                this.noiseLevels[zeroOctaveIndex] = zeroOctave;
+        if (random instanceof Xoroshiro128 xoro) {
+            Xoroshiro128.PositionalRandomFactory positional = xoro.forkPositional();
+            for (int i = 0; i < octaves; i++) {
+                if (amplitudes[i] != 0.0D) {
+                    int octave = firstOctave + i;
+                    this.noiseLevels[i] = new PerlinNoiseSampler(positional.fromHashOf("octave_" + octave));
+                }
             }
-        }
+        } else {
+            PerlinNoiseSampler zeroOctave = new PerlinNoiseSampler(random);
+            if (zeroOctaveIndex >= 0 && zeroOctaveIndex < octaves) {
+                double amplitude = amplitudes[zeroOctaveIndex];
+                if (amplitude != 0.0D) {
+                    this.noiseLevels[zeroOctaveIndex] = zeroOctave;
+                }
+            }
 
-        for (int ix = zeroOctaveIndex - 1; ix >= 0; --ix) {
-            if (ix < octaves) {
-                if (amplitudes[ix] != 0.0D) {
-                    this.noiseLevels[ix] = new PerlinNoiseSampler(random);
+            for (int ix = zeroOctaveIndex - 1; ix >= 0; --ix) {
+                if (ix < octaves) {
+                    if (amplitudes[ix] != 0.0D) {
+                        this.noiseLevels[ix] = new PerlinNoiseSampler(random);
+                    } else {
+                        skipOctave(random);
+                    }
                 } else {
                     skipOctave(random);
                 }
-            } else {
-                skipOctave(random);
             }
         }
 
