@@ -48,7 +48,7 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
         int rotationSeed = chunkZ * PLACEMENT_SALT + chunkX;
         Rotation rotation = Rotation.from(new BedrockRandom(rotationSeed).nextBoundedInt(4));
         BlockVector3 origin = getStartPosition(chunk, rotation);
-        if (origin == null || origin.getY() < 48) {
+        if (origin == null || origin.getY() < 45) {
             return;
         }
 
@@ -84,7 +84,7 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
     private BlockVector3 getStartPosition(IChunk chunk, Rotation rotation) {
         int startX = (chunk.getX() << 4) + 8;
         int startZ = (chunk.getZ() << 4) + 8;
-        int minY = Integer.MAX_VALUE;
+        int minSolidY = Integer.MAX_VALUE;
         int solidCount = 0;
 
         for (int dx = 0; dx < 5; dx++) {
@@ -104,17 +104,17 @@ public class EndCityPopulator extends Populator implements PopulatorStructure {
                 int lx = sampleX + 7;
                 int lz = sampleZ + 7;
                 int y = chunk.getHeightMap(lx, lz) - 1;
-                if (y >= 48 && BlockID.END_STONE.equals(chunk.getBlockState(lx, y, lz).getIdentifier())) {
+                if (y >= 45 && BlockID.END_STONE.equals(chunk.getBlockState(lx, y, lz).getIdentifier())) {
                     solidCount++;
+                    minSolidY = Math.min(minSolidY, y);
                 }
-                minY = Math.min(minY, y);
             }
         }
 
-        if (solidCount < 15) {
+        if (solidCount < 8 || minSolidY == Integer.MAX_VALUE) {
             return null;
         }
-        return new BlockVector3(startX, minY, startZ);
+        return new BlockVector3(startX, minSolidY, startZ);
     }
 
     @Override

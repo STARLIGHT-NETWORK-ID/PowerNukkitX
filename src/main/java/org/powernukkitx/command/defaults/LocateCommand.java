@@ -1,5 +1,6 @@
 package org.powernukkitx.command.defaults;
 
+import org.powernukkitx.block.BlockID;
 import org.powernukkitx.command.CommandSender;
 import org.powernukkitx.command.data.CommandEnum;
 import org.powernukkitx.command.data.CommandParameter;
@@ -8,6 +9,7 @@ import org.powernukkitx.command.utils.CommandLogger;
 import org.powernukkitx.level.Level;
 import org.powernukkitx.level.Location;
 import org.powernukkitx.level.Position;
+import org.powernukkitx.level.format.IChunk;
 import org.powernukkitx.level.generator.biome.OverworldBiomePicker;
 import org.powernukkitx.level.generator.biome.result.BiomeResult;
 import org.powernukkitx.level.generator.biome.result.OverworldBiomeResult;
@@ -17,6 +19,7 @@ import org.powernukkitx.level.generator.populator.nether.NetherFortressPopulator
 import org.powernukkitx.level.generator.populator.nether.soulsand_valley.NetherFossilPopulator;
 import org.powernukkitx.level.generator.populator.normal.*;
 import org.powernukkitx.level.generator.populator.placement.StructurePlacement;
+import org.powernukkitx.level.generator.populator.placement.StructureRandomSpreadPlacement;
 import org.powernukkitx.level.generator.populator.the_end.EndCityPopulator;
 import org.powernukkitx.math.ChunkVector2;
 import org.powernukkitx.math.Vector3;
@@ -26,6 +29,9 @@ import org.cloudburstmc.protocol.bedrock.data.command.CommandParamType;
 import org.powernukkitx.utils.random.RandomSourceProvider;
 import org.powernukkitx.utils.random.Xoroshiro128;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 
 import static org.powernukkitx.level.generator.stages.normal.NormalTerrainStage.SEA_LEVEL;
@@ -106,7 +112,9 @@ public class LocateCommand extends VanillaCommand {
                     break;
                 }
 
-                Vector3 found = findStructure(pos, placement, maxRadius);
+                Vector3 found = "end_city".equals(structure) && theEnd
+                        ? findVerifiedEndCity(pos, maxRadius)
+                        : findStructure(pos, placement, maxRadius);
                 if (found != null) {
                     String _x = String.valueOf(found.getFloorX());
                     String _y = String.valueOf(found.getFloorY());
@@ -159,6 +167,90 @@ public class LocateCommand extends VanillaCommand {
         }
         log.output();
         return 1;
+    }
+
+    private Vector3 findVerifiedEndCity(Position pos, int maxRadiusBlocks) {
+        Level level = pos.getLevel();
+        if (!(EndCityPopulator.PLACEMENT instanceof StructureRandomSpreadPlacement spread)) {
+            return findStructure(pos, EndCityPopulator.PLACEMENT, maxRadiusBlocks);
+        }
+        long seed = level.getSeed();
+        int originCx = pos.getFloorX() >> 4;
+        int originCz = pos.getFloorZ() >> 4;
+        int maxChunkRadius = (int) (((long) Math.max(0, maxRadiusBlocks) + 15L) >> 4);
+        long maxChunkDistSq = (long) maxChunkRadius * maxChunkRadius;
+        int spacing = 20;
+
+        List<long[]> candidates = new ArrayList<>();
+        int minRx = Math.floorDiv(originCx - maxChunkRadius, spacing);
+        int maxRx = Math.floorDiv(originCx + maxChunkRadius, spacing);
+        int minRz = Math.floorDiv(originCz - maxChunkRadius, spacing);
+        int maxRz = Math.floorDiv(originCz + maxChunkRadius, spacing);
+
+        for (int rx = minRx; rx <= maxRx; rx++) {
+            for (int rz = minRz; rz <= maxRz; rz++) {
+                int baseCx = rx * spacing;
+                int baseCz = rz * spacing;
+                outer:
+                for (int dx = 0; dx < spacing; dx++) {
+                    int cx = baseCx + dx;
+                    for (int dz = 0; dz < spacing; dz++) {
+                        int cz = baseCz + dz;
+                        if ((long) cx * cx + (long) cz * cz <= 4096L) {
+                            continue;
+                        }
+                        long dcx = (long) cx - originCx;
+                        long dcz = (long) cz - originCz;
+                        long dSq = dcx * dcx + dcz * dcz;
+                        if (dSq > maxChunkDistSq) {
+                            continue;
+                        }
+                        if (spread.isCandidateChunk(seed, cx, cz)) {
+                            candidates.add(new long[]{cx, cz, dSq});
+                            break outer;
+                        }
+                    }
+                }
+            }
+        }
+
+        candidates.sort(Comparator.comparingLong(a -> a[2]));
+        int limit = Math.min(candidates.size(), 40);
+        for (int i = 0; i < limit; i++) {
+            int cx = (int) candidates.get(i)[0];
+            int cz = (int) candidates.get(i)[1];
+            level.syncGenerateChunkFully(cx, cz);
+            IChunk chunk = level.getChunk(cx, cz, false);
+            if (chunk == null) {
+                continue;
+            }
+            int bx = (cx << 4) + 8;
+            int bz = (cz << 4) + 8;
+            int topY = Math.max(60, chunk.getHeightMap(8, 8));
+            if (hasEndCityBlocks(level, bx, bz, topY)) {
+                return new Vector3(bx, topY + 2, bz);
+            }
+        }
+        return null;
+    }
+
+    private boolean hasEndCityBlocks(Level level, int baseX, int baseZ, int approxY) {
+        int minY = Math.max(level.getMinHeight(), approxY - 12);
+        int maxY = Math.min(level.getMaxHeight() - 1, approxY + 32);
+        for (int y = minY; y <= maxY; y += 2) {
+            for (int x = baseX - 8; x <= baseX + 8; x += 2) {
+                for (int z = baseZ - 8; z <= baseZ + 8; z += 2) {
+                    String id = level.getBlock(x, y, z).getId();
+                    if (BlockID.PURPUR_BLOCK.equals(id)
+                            || BlockID.PURPUR_PILLAR.equals(id)
+                            || BlockID.END_BRICKS.equals(id)
+                            || BlockID.END_ROD.equals(id)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private Vector3 findStructure(Position pos, StructurePlacement placement, int maxRadiusBlocks) {

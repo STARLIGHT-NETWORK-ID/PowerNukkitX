@@ -198,13 +198,14 @@ public final class EndDragonFight {
      * @param dragon value for this API
      */
     public void onDragonKilled(EntityEnderDragon dragon) {
-        if (dragonUniqueId != 0 && dragonUniqueId != dragon.uniqueIdLong()) return;
+        if (dragonKilled) return;
 
         ensureStoredState();
         BlockVector3 portalLocation = spawnExitPortal(true);
+        level.loadChunk(portalLocation.x >> 4, portalLocation.z >> 4, true);
 
         if (!previouslyKilled) {
-            level.setBlock(portalLocation.add(0, 4, 0).asVector3(), Block.get(Block.DRAGON_EGG));
+            level.setBlock(portalLocation.x, portalLocation.y + 4, portalLocation.z, Block.get(Block.DRAGON_EGG), true, true);
         }
 
         if (!hasGateways) initializeGateways();

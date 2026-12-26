@@ -205,13 +205,7 @@ public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
     }
 
     private Vector3 resolveXpDropPosition() {
-        if (this.getLevel().getDimension() == Level.DIMENSION_THE_END) {
-            var fight = this.getLevel().getEndDragonFight();
-            if (fight != null && fight.hasExitPortalLocation()) {
-                BlockVector3 portal = fight.getExitPortalLocation();
-                return new Vector3(portal.x + 0.5, portal.y + 4.0, portal.z + 0.5);
-            }
-        }
+        // Drop directly at the dragon's death location so orbs don't fall into the active exit portal.
         return this;
     }
 
