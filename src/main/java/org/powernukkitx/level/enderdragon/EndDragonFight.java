@@ -186,6 +186,13 @@ public final class EndDragonFight {
     }
 
     /**
+     * Clears the dragon bossbar immediately when the dragon enters its death animation.
+     */
+    public void onDragonDying() {
+        clearBossBars();
+    }
+
+    /**
      * Handles dragon death.
      *
      * @param dragon value for this API
@@ -355,8 +362,8 @@ public final class EndDragonFight {
             return;
         }
 
-        EntityEnderDragon dragon = findLiveDragon();
-        if (dragon == null) {
+        EntityEnderDragon dragon = findExistingDragon();
+        if (dragon == null && !dragonSpawned && !previouslyKilled) {
             IChunk spawnChunk = level.getChunk(0, 0, true);
             if (spawnChunk != null) {
                 CompoundTag nbt = new CompoundTag()
@@ -384,7 +391,8 @@ public final class EndDragonFight {
             ensureInitialPillarCrystals();
         }
 
-        if (dragon == null) {
+        if (dragon == null || !dragon.isAlive()) {
+            clearBossBars();
             return;
         }
 
@@ -412,9 +420,9 @@ public final class EndDragonFight {
         bossBarViewers.retainAll(currentNear);
     }
 
-    private EntityEnderDragon findLiveDragon() {
+    private EntityEnderDragon findExistingDragon() {
         for (Entity entity : level.getEntities()) {
-            if (entity instanceof EntityEnderDragon dragon && !dragon.isClosed() && dragon.isAlive()) {
+            if (entity instanceof EntityEnderDragon dragon && !dragon.isClosed()) {
                 return dragon;
             }
         }

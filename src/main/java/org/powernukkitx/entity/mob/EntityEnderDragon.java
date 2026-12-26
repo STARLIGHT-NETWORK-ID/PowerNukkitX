@@ -32,10 +32,12 @@ import org.powernukkitx.entity.components.NameableComponent;
 import org.powernukkitx.entity.item.EntityEnderCrystal;
 import org.powernukkitx.event.entity.EntityDamageEvent;
 import org.powernukkitx.item.Item;
+import org.powernukkitx.level.GameRule;
 import org.powernukkitx.level.Level;
 import org.powernukkitx.level.Sound;
 import org.powernukkitx.level.format.IChunk;
 import org.powernukkitx.math.BVector3;
+import org.powernukkitx.math.BlockVector3;
 import org.powernukkitx.math.Vector2;
 import org.powernukkitx.math.Vector3;
 import org.powernukkitx.nbt.tag.CompoundTag;
@@ -58,6 +60,8 @@ import java.util.Collections;
 import java.util.Set;
 
 public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
+    private boolean suppressCompleteXpDrop;
+
     public EntityEnderDragon(IChunk chunk, CompoundTag nbt) {
         super(chunk, nbt);
     }
@@ -156,6 +160,13 @@ public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
     public void kill() {
         if (!this.beginDeath()) return;
 
+        if (this.getLevel() != null && this.getLevel().getDimension() == Level.DIMENSION_THE_END) {
+            var fight = this.getLevel().getEndDragonFight();
+            if (fight != null) {
+                fight.onDragonDying();
+            }
+        }
+
         final ActorEventPacket packet = new ActorEventPacket();
         packet.setTargetRuntimeID(this.runtimeId());
         packet.setType(ActorEvent.DRAGON_START_DEATH_ANIM);
@@ -173,11 +184,46 @@ public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
         if (previousDeathTime < 2 && this.deathTime >= 2) {
             getLevel().addLevelSoundEvent(this, SoundEvent.DEATH, -1, getIdentifier(), false, false);
         }
+        // Vanilla drops dragon XP in bursts during the final 50 ticks of death animation.
+        if (this.deathTime >= 150 && previousDeathTime < 200 && this.getLevel() != null
+                && this.getLevel().getGameRules().getBoolean(GameRule.DO_MOB_LOOT)) {
+            int prevStep = Math.max(0, (previousDeathTime - 145) / 5);
+            int currStep = Math.min(10, (this.deathTime - 145) / 5);
+            if (currStep > prevStep) {
+                int totalXp = isRevived() ? 500 : 12000;
+                int perStep = totalXp / 10;
+                int remainder = totalXp % 10;
+                Vector3 dropPos = resolveXpDropPosition();
+                for (int step = prevStep + 1; step <= currStep; step++) {
+                    int amount = step == 10 ? perStep + remainder : perStep;
+                    if (amount > 0) {
+                        this.getLevel().dropExpOrb(dropPos, amount);
+                    }
+                }
+            }
+        }
+    }
+
+    private Vector3 resolveXpDropPosition() {
+        if (this.getLevel().getDimension() == Level.DIMENSION_THE_END) {
+            var fight = this.getLevel().getEndDragonFight();
+            if (fight != null && fight.hasExitPortalLocation()) {
+                BlockVector3 portal = fight.getExitPortalLocation();
+                return new Vector3(portal.x + 0.5, portal.y + 4.0, portal.z + 0.5);
+            }
+        }
+        return this;
     }
 
     @Override
     protected void onDeathComplete() {
-        this.processDeathConsequences();
+        // XP was already dropped in vanilla bursts during ticks 150..200; suppress duplicate XP drop.
+        this.suppressCompleteXpDrop = true;
+        try {
+            this.processDeathConsequences();
+        } finally {
+            this.suppressCompleteXpDrop = false;
+        }
         super.onDeathComplete();
 
         if (this.getLevel().getDimension() == Level.DIMENSION_THE_END) {
@@ -313,6 +359,9 @@ public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
 
     @Override
     public Integer getExperienceDrops() {
+        if (suppressCompleteXpDrop) {
+            return 0;
+        }
         return isRevived() ? 500 : 12000;
     }
 
