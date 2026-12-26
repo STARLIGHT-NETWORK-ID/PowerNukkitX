@@ -9,9 +9,11 @@ import org.powernukkitx.block.BlockJigsaw;
 import org.powernukkitx.block.BlockSnow;
 import org.powernukkitx.block.BlockSnowLayer;
 import org.powernukkitx.block.BlockUnknown;
+import org.powernukkitx.blockentity.BlockEntity;
 import org.powernukkitx.blockentity.BlockEntityChest;
 import org.powernukkitx.entity.Entity;
 import org.powernukkitx.entity.EntityID;
+import org.powernukkitx.entity.passive.EntityVillagerV2;
 import org.powernukkitx.inventory.Inventory;
 import org.powernukkitx.item.Item;
 import org.powernukkitx.item.ItemID;
@@ -32,6 +34,8 @@ import org.powernukkitx.level.generator.noise.minecraft.noise.NormalNoise;
 import org.powernukkitx.level.structure.PNXStructure;
 import org.powernukkitx.math.BlockVector3;
 import org.powernukkitx.math.Vector3;
+import org.powernukkitx.nbt.tag.CompoundTag;
+import org.powernukkitx.nbt.tag.ListTag;
 import org.powernukkitx.registry.Registries;
 import org.powernukkitx.utils.random.RandomSourceProvider;
 import org.powernukkitx.utils.random.Xoroshiro128;
@@ -56,9 +60,16 @@ import static org.powernukkitx.block.BlockID.*;
 public abstract class VillageStructure extends JigsawStructure {
 
     private static final double BEARD_THRESHOLD = 0.03;
+    private static final double BEARD_CARVE_THRESHOLD = 0.08;
+    private static final int VILLAGE_CHEST_SLOTS = 27;
     private static final Object2ObjectMap<String, String> VILLAGE_LOOT_CATEGORY_LOOKUP;
     private static final ThreadLocal<Map<BlockVector3, RandomizableContainer>> PENDING_CHEST_LOOT =
             ThreadLocal.withInitial(HashMap::new);
+    private static final ThreadLocal<List<VillageMobSpawn>> PENDING_VILLAGE_MOBS =
+            ThreadLocal.withInitial(ArrayList::new);
+
+    private record VillageMobSpawn(String entityId, int x, int y, int z, boolean baby, boolean nitwit, boolean persistent) {
+    }
 
     static {
         VILLAGE_LOOT_CATEGORY_LOOKUP = new Object2ObjectArrayMap<>();
@@ -81,20 +92,73 @@ public abstract class VillageStructure extends JigsawStructure {
     protected void postProcessStructure(StructureHelper helper) {
         List<Block> placedBlocks = new ArrayList<>(helper.getBlocks());
         Level level = helper.getLevel();
-        Map<BlockVector3, RandomizableContainer> pending = PENDING_CHEST_LOOT.get();
-        Map<BlockVector3, RandomizableContainer> lootSnapshot = pending.isEmpty() ? Map.of() : new HashMap<>(pending);
-        pending.clear();
-        if (!lootSnapshot.isEmpty()) {
-            helper.addHook(() -> populatePendingChestLoot(level, lootSnapshot));
+        Map<BlockVector3, RandomizableContainer> pendingChests = PENDING_CHEST_LOOT.get();
+        Map<BlockVector3, RandomizableContainer> lootSnapshot = pendingChests.isEmpty() ? Map.of() : new HashMap<>(pendingChests);
+        pendingChests.clear();
+
+        List<VillageMobSpawn> pendingMobs = PENDING_VILLAGE_MOBS.get();
+        List<VillageMobSpawn> mobSnapshot = pendingMobs.isEmpty() ? List.of() : new ArrayList<>(pendingMobs);
+        pendingMobs.clear();
+
+        // Queue pre-populated Chest BlockEntity NBT via BlockManager so loot survives deferred chunks
+        // (NEEDS_INSTATICKING) as well as already-finalized chunks.
+        for (Map.Entry<BlockVector3, RandomizableContainer> entry : lootSnapshot.entrySet()) {
+            BlockVector3 pos = entry.getKey();
+            ListTag<CompoundTag> itemsTag = entry.getValue().createItemsTag(
+                    VILLAGE_CHEST_SLOTS,
+                    createVillageLootRandom(level, pos)
+            );
+            CompoundTag chestNbt = new CompoundTag()
+                    .putString("id", BlockEntity.CHEST)
+                    .putInt("x", pos.getX())
+                    .putInt("y", pos.getY())
+                    .putInt("z", pos.getZ())
+                    .putList("Items", itemsTag);
+            helper.queueBlockEntityAfterApply(chestNbt);
         }
+
         helper.applySubChunkUpdate();
 
         placedBlocks.stream()
             .filter(BlockUnknown.class::isInstance)
             .forEach(block -> level.setBlock(block, BlockAir.STATE.toBlock(block), true, true));
 
-        int jigsawCount = 0;
-        double jigsawSumX = 0, jigsawSumZ = 0;
+        int villagerCount = 0;
+        int golemCount = 0;
+        double villagerSumX = 0;
+        double villagerSumZ = 0;
+
+        for (VillageMobSpawn spawn : mobSnapshot) {
+            level.getChunk(spawn.x() >> 4, spawn.z() >> 4, true);
+            int entityHeight = EntityID.IRON_GOLEM.equals(spawn.entityId()) ? 3 : 2;
+            int safeY = findSafeSpawnY(level, spawn.x(), spawn.y(), spawn.z(), entityHeight);
+            Entity entity = Entity.createEntity(
+                    spawn.entityId(),
+                    new Position(spawn.x() + 0.5, safeY, spawn.z() + 0.5, level)
+            );
+            if (entity == null) {
+                continue;
+            }
+            if (spawn.baby()) {
+                entity.setBaby(true);
+            }
+            if (spawn.nitwit() && entity instanceof EntityVillagerV2 villager) {
+                villager.setProfession(14, true);
+            }
+            if (spawn.persistent()) {
+                entity.setPersistent(true);
+            }
+            entity.spawnToAll();
+
+            if (EntityID.VILLAGER_V2.equals(spawn.entityId())) {
+                villagerCount++;
+                villagerSumX += spawn.x();
+                villagerSumZ += spawn.z();
+            } else if (EntityID.IRON_GOLEM.equals(spawn.entityId())) {
+                golemCount++;
+            }
+        }
+
         for (Block block : placedBlocks) {
             if (!(block instanceof BlockJigsaw)) {
                 continue;
@@ -114,16 +178,18 @@ public abstract class VillageStructure extends JigsawStructure {
                 new Position(spawnX + 0.5, safeY, spawnZ + 0.5, level)
             );
             if (villager != null) {
+                villager.setPersistent(true);
                 villager.spawnToAll();
             }
-            jigsawSumX += spawnX;
-            jigsawSumZ += spawnZ;
-            jigsawCount++;
+            villagerSumX += spawnX;
+            villagerSumZ += spawnZ;
+            villagerCount++;
         }
 
-        if (jigsawCount > 0) {
-            int centerX = (int) (jigsawSumX / jigsawCount);
-            int centerZ = (int) (jigsawSumZ / jigsawCount);
+        if (villagerCount > 0 && golemCount == 0) {
+            int centerX = (int) (villagerSumX / villagerCount);
+            int centerZ = (int) (villagerSumZ / villagerCount);
+            level.getChunk(centerX >> 4, centerZ >> 4, true);
             int baseY = level.getHighestBlockAt(centerX, centerZ) + 1;
             if (baseY <= level.getMinHeight() + 1) {
                 baseY = helper.getOrigin().getY() + 1;
@@ -151,6 +217,9 @@ public abstract class VillageStructure extends JigsawStructure {
 
     @Override
     protected void postProcessStructurePiece(String structureName, BlockManager blockManager, PNXStructure.Jigsaw[] jigsaws) {
+        if (registerVillageMobSpawn(structureName, jigsaws)) {
+            return;
+        }
         if (isDecorPiece(structureName)) {
             shiftWholePieceToTerrain(blockManager, jigsaws);
             int lampHeightOffset = getLampHeightOffset(structureName);
@@ -166,14 +235,61 @@ public abstract class VillageStructure extends JigsawStructure {
             adaptStreetColumnsToTerrain(blockManager, jigsaws);
             return;
         }
-        if (structureName.contains("/houses/")) {
-            registerVillageChestLoot(structureName, blockManager);
-            return;
+        registerVillageChestLoot(structureName, blockManager);
+    }
+
+    protected boolean registerVillageMobSpawn(String structureName, PNXStructure.Jigsaw[] jigsaws) {
+        if (jigsaws == null || jigsaws.length == 0) {
+            return false;
         }
+        String entityId;
+        boolean baby = false;
+        boolean nitwit = false;
+        boolean persistent = false;
+
+        if (structureName.contains("/zombie/villagers/")) {
+            entityId = EntityID.ZOMBIE_VILLAGER_V2;
+            persistent = true;
+        } else if (structureName.contains("/villagers/")) {
+            entityId = EntityID.VILLAGER_V2;
+            baby = structureName.endsWith("/baby");
+            nitwit = structureName.endsWith("/nitwit");
+            persistent = true;
+        } else if (structureName.endsWith("/iron_golem")) {
+            entityId = EntityID.IRON_GOLEM;
+            persistent = true;
+        } else if (structureName.contains("/animals/")) {
+            if (structureName.contains("cows_")) {
+                entityId = EntityID.COW;
+            } else if (structureName.contains("pigs_")) {
+                entityId = EntityID.PIG;
+            } else if (structureName.contains("horses_")) {
+                entityId = EntityID.HORSE;
+            } else if (structureName.contains("sheep_")) {
+                entityId = EntityID.SHEEP;
+            } else if (structureName.contains("cat_")) {
+                entityId = EntityID.CAT;
+            } else {
+                return false;
+            }
+        } else {
+            return false;
+        }
+
+        PNXStructure.Jigsaw anchor = jigsaws[0];
+        if (anchor != null) {
+            PENDING_VILLAGE_MOBS.get().add(new VillageMobSpawn(
+                    entityId, anchor.getX(), anchor.getY(), anchor.getZ(), baby, nitwit, persistent
+            ));
+        }
+        return true;
     }
 
     protected void registerVillageChestLoot(String structureName, BlockManager blockManager) {
         RandomizableContainer loot = resolveVillageChestLoot(structureName);
+        if (loot == null) {
+            loot = getDefaultHouseLoot();
+        }
         if (loot == null) {
             return;
         }
@@ -183,6 +299,10 @@ public abstract class VillageStructure extends JigsawStructure {
                 pending.put(block.asBlockVector3(), loot);
             }
         }
+    }
+
+    protected RandomizableContainer getDefaultHouseLoot() {
+        return VillageChestLoot.PLAINS_HOUSE;
     }
 
     protected RandomizableContainer resolveVillageChestLoot(String structureName) {
@@ -263,10 +383,17 @@ public abstract class VillageStructure extends JigsawStructure {
         return structureName.contains("lamp") || structureName.contains("_decoration_");
     }
 
+    protected boolean isMobPiece(String structureName) {
+        return structureName.contains("/villagers/")
+                || structureName.contains("/animals/")
+                || structureName.endsWith("/iron_golem");
+    }
+
     @Override
     protected boolean appliesTerrainAdaptation(String structureName) {
-        return !isDecorPiece(structureName) &&
-                !structureName.contains("/streets/")
+        return !isDecorPiece(structureName)
+                && !isMobPiece(structureName)
+                && !structureName.contains("/streets/")
                 && !structureName.contains("/terminators/");
     }
 
@@ -355,8 +482,8 @@ public abstract class VillageStructure extends JigsawStructure {
             StructureHelper helper,
             List<Beardifier.TerrainAdaptationPiece> terrainAdaptationPieces
     ) {
-        Beardifier.apply(helper, terrainAdaptationPieces,
-                Beardifier.surface(this::getBiomeSurfaceMaterials, BEARD_THRESHOLD));
+        Beardifier.applyBeardBox(helper, terrainAdaptationPieces,
+                Beardifier.surfaceWithCarve(this::getBiomeSurfaceMaterials, BEARD_CARVE_THRESHOLD, BEARD_THRESHOLD));
     }
 
     private Beardifier.SurfaceMaterials getBiomeSurfaceMaterials(Level level, int x, int y, int z) {
@@ -613,10 +740,10 @@ public abstract class VillageStructure extends JigsawStructure {
         }
 
         @Override
-        public void create(Inventory inventory, RandomSourceProvider random) {
-            super.create(inventory, random);
-            if (includesBundle && random.nextBoundedInt(3) == 0) {
-                inventory.setItem(random.nextBoundedInt(inventory.getSize()), Item.get(ItemID.BUNDLE));
+        protected void populateSlots(Item[] slots, RandomSourceProvider random) {
+            super.populateSlots(slots, random);
+            if (includesBundle && slots.length > 0 && random.nextExclusiveInt(4) == 0) {
+                slots[random.nextExclusiveInt(slots.length)] = Item.get(ItemID.BUNDLE);
             }
         }
 

@@ -14,6 +14,11 @@ public class SnowyVillageStructure extends VillageStructure {
         return isGenericVillageHouse(structureName, "snowy") ? VillageChestLoot.SNOWY_HOUSE : null;
     }
 
+    @Override
+    protected RandomizableContainer getDefaultHouseLoot() {
+        return VillageChestLoot.SNOWY_HOUSE;
+    }
+
     private static final StructurePoolCollection COLLECTION;
 
     @Override

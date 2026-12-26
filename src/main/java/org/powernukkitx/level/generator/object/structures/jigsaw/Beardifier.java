@@ -1,6 +1,9 @@
 package org.powernukkitx.level.generator.object.structures.jigsaw;
 
 import org.powernukkitx.block.Block;
+import org.powernukkitx.block.BlockAir;
+import org.powernukkitx.block.BlockID;
+import org.powernukkitx.block.BlockLiquid;
 import org.powernukkitx.block.BlockState;
 import org.powernukkitx.level.Level;
 import org.powernukkitx.level.generator.object.structures.StructureHelper;
@@ -159,6 +162,87 @@ public final class Beardifier {
                 if (materials != null && highestFilledY != Integer.MIN_VALUE) {
                     setAbsolute(helper, x, highestFilledY, z, materials.top());
                 }
+            }
+        };
+    }
+
+    public static ColumnProcessor surfaceWithCarve(SurfaceProvider provider, double carveThreshold,
+                                                   double fillThreshold) {
+        return new ColumnProcessor() {
+            private SurfaceMaterials materials;
+            private int highestFilledY;
+            private int lowestCarvedY;
+            private int highestCarvedY;
+
+            @Override
+            public void beginColumn(StructureHelper helper, BoundingBox box, int x, int z) {
+                materials = provider.get(helper.getLevel(), x, box.y0, z);
+                highestFilledY = Integer.MIN_VALUE;
+                lowestCarvedY = Integer.MAX_VALUE;
+                highestCarvedY = Integer.MIN_VALUE;
+            }
+
+            @Override
+            public void process(StructureHelper helper, BoundingBox box, int x, int y, int z,
+                                double contribution) {
+                if (materials == null) return;
+                if (contribution < -carveThreshold) {
+                    Block current = helper.getLevel().getBlock(x, y, z);
+                    if (isCarvableTerrain(current)) {
+                        setAbsolute(helper, x, y, z, BlockAir.STATE);
+                        lowestCarvedY = Math.min(lowestCarvedY, y);
+                        highestCarvedY = Math.max(highestCarvedY, y);
+                    }
+                } else if (contribution > fillThreshold) {
+                    Block current = helper.getLevel().getBlock(x, y, z);
+                    if (current.canBeReplaced() || !current.isSolid()) {
+                        setAbsolute(helper, x, y, z, materials.mid());
+                        highestFilledY = Math.max(highestFilledY, y);
+                    }
+                }
+            }
+
+            @Override
+            public void endColumn(StructureHelper helper, BoundingBox box, int x, int z) {
+                if (materials == null) return;
+                if (highestFilledY != Integer.MIN_VALUE) {
+                    setAbsolute(helper, x, highestFilledY, z, materials.top());
+                }
+                if (lowestCarvedY != Integer.MAX_VALUE) {
+                    // Prevent overhanging dirt/stone ceilings directly above village farms/houses on steep hillsides.
+                    boolean insideFootprint = x >= box.x0 && x <= box.x1 && z >= box.z0 && z <= box.z1;
+                    if (insideFootprint && highestCarvedY != Integer.MIN_VALUE) {
+                        int clearMaxY = Math.min(helper.getMaxHeight() - 1, Math.max(highestCarvedY, box.y1) + 12);
+                        for (int y = highestCarvedY + 1; y <= clearMaxY; y++) {
+                            if (helper.isCached(new BlockVector3(x, y, z))) {
+                                break;
+                            }
+                            Block above = helper.getLevel().getBlock(x, y, z);
+                            if (isCarvableTerrain(above)) {
+                                setAbsolute(helper, x, y, z, BlockAir.STATE);
+                            }
+                        }
+                    }
+
+                    // Re-top newly exposed dirt right underneath a carved hillside with biome surface grass/sand.
+                    int floorY = lowestCarvedY - 1;
+                    if (floorY >= helper.getMinHeight()
+                            && floorY != highestFilledY
+                            && !helper.isCached(new BlockVector3(x, floorY, z))) {
+                        Block floor = helper.getLevel().getBlock(x, floorY, z);
+                        String fid = floor.getId();
+                        if (BlockID.DIRT.equals(fid) || BlockID.COARSE_DIRT.equals(fid)) {
+                            setAbsolute(helper, x, floorY, z, materials.top());
+                        }
+                    }
+                }
+            }
+
+            private boolean isCarvableTerrain(Block block) {
+                if (block == null || block.isAir() || block instanceof BlockLiquid) {
+                    return false;
+                }
+                return !BlockID.BEDROCK.equals(block.getId());
             }
         };
     }

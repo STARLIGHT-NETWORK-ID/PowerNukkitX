@@ -16,6 +16,11 @@ public class TaigaVillageStructure extends VillageStructure {
     }
 
     @Override
+    protected RandomizableContainer getDefaultHouseLoot() {
+        return VillageChestLoot.TAIGA_HOUSE;
+    }
+
+    @Override
     protected int getLampHeightOffset(String structureName) {
         return structureName.contains("taiga_lamp_post") ? 1 : 0;
     }

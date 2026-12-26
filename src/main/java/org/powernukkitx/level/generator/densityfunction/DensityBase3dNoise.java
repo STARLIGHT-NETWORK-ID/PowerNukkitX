@@ -91,6 +91,7 @@ public final class DensityBase3dNoise {
             double mainScaledXZ = scaledXZ / xzFactor;
             double mainScaledY = scaledY / yFactor;
             double smearScale = scaledY * smearScaleMultiplier;
+            double mainSmearScale = smearScale / yFactor;
 
             double x = context.blockX();
             double y = context.blockY();
@@ -101,13 +102,14 @@ public final class DensityBase3dNoise {
             for (int octave = 0; octave < mainNoise.getCount(); octave++) {
                 var sampler = mainNoise.getOctave(octave);
                 if (sampler != null) {
-                    double sy = MathHelper.maintainPrecision(y * mainScaledY * frequency);
+                    double rawY = y * mainScaledY * frequency;
+                    double sy = MathHelper.maintainPrecision(rawY);
                     mainValue += sampler.sample(
                             MathHelper.maintainPrecision(x * mainScaledXZ * frequency),
                             sy,
                             MathHelper.maintainPrecision(z * mainScaledXZ * frequency),
-                            smearScale * frequency,
-                            sy
+                            mainSmearScale * frequency,
+                            rawY
                     ) / frequency;
                 }
                 frequency /= 2.0;
@@ -124,21 +126,22 @@ public final class DensityBase3dNoise {
             int octaveCount = Math.min(minLimitNoise.getCount(), maxLimitNoise.getCount());
             for (int octave = 0; octave < octaveCount; octave++) {
                 double sampleX = MathHelper.maintainPrecision(x * scaledXZ * frequency);
-                double sampleY = MathHelper.maintainPrecision(y * scaledY * frequency);
+                double rawY = y * scaledY * frequency;
+                double sampleY = MathHelper.maintainPrecision(rawY);
                 double sampleZ = MathHelper.maintainPrecision(z * scaledXZ * frequency);
                 double sampleSmear = smearScale * frequency;
 
                 if (!useOnlyMax) {
                     var sampler = minLimitNoise.getOctave(octave);
                     if (sampler != null) {
-                        minValue += sampler.sample(sampleX, sampleY, sampleZ, sampleSmear, sampleY) / frequency;
+                        minValue += sampler.sample(sampleX, sampleY, sampleZ, sampleSmear, rawY) / frequency;
                     }
                 }
 
                 if (!useOnlyMin) {
                     var sampler = maxLimitNoise.getOctave(octave);
                     if (sampler != null) {
-                        maxValue += sampler.sample(sampleX, sampleY, sampleZ, sampleSmear, sampleY) / frequency;
+                        maxValue += sampler.sample(sampleX, sampleY, sampleZ, sampleSmear, rawY) / frequency;
                     }
                 }
 

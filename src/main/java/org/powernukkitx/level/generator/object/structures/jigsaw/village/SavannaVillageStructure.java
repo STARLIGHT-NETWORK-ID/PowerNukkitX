@@ -31,6 +31,11 @@ public class SavannaVillageStructure extends VillageStructure {
     }
 
     @Override
+    protected RandomizableContainer getDefaultHouseLoot() {
+        return VillageChestLoot.SAVANNA_HOUSE;
+    }
+
+    @Override
     protected int getLampHeightOffset(String structureName) {
         return structureName.contains("savanna_lamp_post") ? 1 : 0;
     }
@@ -38,28 +43,8 @@ public class SavannaVillageStructure extends VillageStructure {
     @Override
     protected void postProcessStructure(StructureHelper helper) {
         List<Block> placedBlocks = new ArrayList<>(helper.getBlocks());
-        helper.applySubChunkUpdate();
-
-        Level level = helper.getLevel();
-        placedBlocks.stream()
-                .filter(BlockUnknown.class::isInstance)
-                .forEach(block -> level.setBlock(block, BlockAir.STATE.toBlock(block), true, true));
-
-        recolorSavannaBanners(level, placedBlocks);
-
-        for (Block block : placedBlocks) {
-            if (!(level.getBlock(block) instanceof BlockJigsaw)) {
-                continue;
-            }
-            level.setBlock(block, BlockAir.STATE.toBlock(block), true, true);
-            Entity villager = Entity.createEntity(
-                    Entity.VILLAGER_V2,
-                    new Position(block.getFloorX() + 0.5, block.getFloorY(), block.getFloorZ() + 0.5, level)
-            );
-            if (villager != null) {
-                villager.spawnToAll();
-            }
-        }
+        super.postProcessStructure(helper);
+        recolorSavannaBanners(helper.getLevel(), placedBlocks);
     }
 
     private void recolorSavannaBanners(Level level, List<Block> placedBlocks) {

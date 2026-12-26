@@ -16,6 +16,11 @@ public class DesertVillageStructure extends VillageStructure {
     }
 
     @Override
+    protected RandomizableContainer getDefaultHouseLoot() {
+        return VillageChestLoot.DESERT_HOUSE;
+    }
+
+    @Override
     protected int getLampHeightOffset(String structureName) {
         return structureName.contains("desert_lamp") ? 1 : 0;
     }
