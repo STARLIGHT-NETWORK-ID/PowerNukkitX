@@ -89,21 +89,23 @@ public class EntityDragonFireball extends EntityProjectile {
                                 .add(new FloatTag(0))
                                 .add(new FloatTag(0))
                         )
-                        .putInt("Duration", 2400)
-                        .putFloat("InitialRadius", 6)
-                        .putFloat("Radius", 6)
+                        .putInt("Duration", 200)
+                        .putInt("ReapplicationDelay", 10)
+                        .putFloat("InitialRadius", 3.5f)
+                        .putFloat("Radius", 3.5f)
                         .putFloat("RadiusChangeOnPickup", 0)
-                        .putFloat("RadiusPerTick", 0)
+                        .putFloat("RadiusPerTick", -0.01f)
         );
 
-        List<Effect> effects = PotionType.get(PotionType.HARMING_STRONG.id()).getEffects(PotionApplicationMode.DRINK);
-        for (Effect effect : effects) {
-            if (effect != null && entity != null) {
-                entity.cloudEffects.add(effect.setVisible(false).setAmbient(false));
-                entity.spawnToAll();
+        if (entity != null) {
+            List<Effect> effects = PotionType.get(PotionType.HARMING.id()).getEffects(PotionApplicationMode.DRINK);
+            for (Effect effect : effects) {
+                if (effect != null) {
+                    entity.cloudEffects.add(effect.setVisible(true).setAmbient(false));
+                }
             }
+            entity.spawnToAll();
         }
-        entity.spawnToAll();
     }
 
     @Override

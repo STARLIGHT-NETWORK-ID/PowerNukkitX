@@ -22,24 +22,48 @@ import java.util.List;
 public class PerchingExecutor implements EntityControl, IBehaviorExecutor {
 
     private int stayTick = -1;
+    private int approachTicks = 0;
 
     public PerchingExecutor() {
     }
 
+    private Vector3 resolvePerchTarget(EntityIntelligent entity) {
+        var level = entity.getLevel();
+        if (level != null && level.getEndDragonFight() != null && level.getEndDragonFight().hasExitPortalLocation()) {
+            var portal = level.getEndDragonFight().getExitPortalLocation();
+            return new Vector3(portal.x + 0.5, portal.y + 4.0, portal.z + 0.5);
+        }
+        int highest = level != null ? level.getHighestBlockAt(0, 0) : 64;
+        return new Vector3(0.5, Math.max(64, highest) + 4.0, 0.5);
+    }
+
     @Override
     public boolean execute(EntityIntelligent entity) {
-        Vector3 target = new Vector3(0, entity.getLevel().getHighestBlockAt(0, 0) + 1, 0);
+        Vector3 target = resolvePerchTarget(entity);
         if (stayTick >= 0) {
             stayTick++;
+        } else {
+            approachTicks++;
+            if (approachTicks > 240) {
+                return false;
+            }
         }
-        if (entity.distance(target) <= 1) {
+        double horizontalDist = entity.toHorizontal().distance(target.toHorizontal());
+        if (stayTick >= 0 || (horizontalDist <= 5.0 && Math.abs(entity.y - target.y) <= 8.0)) {
             if (stayTick == -1) stayTick = 0;
+            removeRouteTarget(entity);
+            entity.setMotion(Vector3.ZERO);
+            entity.setPosition(target);
             if (stayTick == 25) {
                 entity.getViewers().values().stream().filter(player -> player.distance(new Vector3(0, 64, 0)) <= 20).findAny().ifPresent(player -> {
-                    removeRouteTarget(entity);
                     setLookTarget(entity, player);
-                    Vector3 toPlayerVector = new Vector3(player.x - entity.x, player.y - entity.y, player.z - entity.z).normalize();
-                    Location location = entity.getLocation().add(toPlayerVector.multiply(10));
+                    Vector3 toPlayerVector = new Vector3(player.x - entity.x, player.y - entity.y, player.z - entity.z);
+                    if (toPlayerVector.lengthSquared() < 1e-6) {
+                        toPlayerVector = new Vector3(0, 0, 1);
+                    } else {
+                        toPlayerVector = toPlayerVector.normalize();
+                    }
+                    Location location = entity.getLocation().add(toPlayerVector.multiply(8));
                     location.y = location.level.getHighestBlockAt(location.toHorizontal()) + 1;
                     EntityAreaEffectCloud areaEffectCloud = (EntityAreaEffectCloud) Entity.createEntity(Entity.AREA_EFFECT_CLOUD, location.getChunk(),
                             new CompoundTag().putList("Pos", new ListTag<>()
@@ -56,44 +80,41 @@ public class PerchingExecutor implements EntityControl, IBehaviorExecutor {
                                             .add(new FloatTag(0))
                                             .add(new FloatTag(0))
                                     )
-                                    .putInt("Duration", 60)
-                                    .putFloat("InitialRadius", 6)
-                                    .putFloat("Radius", 6)
+                                    .putInt("Duration", 120)
+                                    .putInt("ReapplicationDelay", 10)
+                                    .putFloat("InitialRadius", 3.5f)
+                                    .putFloat("Radius", 3.5f)
                                     .putFloat("Height", 1)
                                     .putFloat("RadiusChangeOnPickup", 0)
-                                    .putFloat("RadiusPerTick", 0)
+                                    .putFloat("RadiusPerTick", -0.01f)
                     );
 
-                    List<Effect> effects = PotionType.get(PotionType.HARMING.id()).getEffects(PotionApplicationMode.DRINK);
-                    for (Effect effect : effects) {
-                        if (effect != null && areaEffectCloud != null) {
-                            areaEffectCloud.cloudEffects.add(effect.setVisible(false).setAmbient(false));
-                            areaEffectCloud.spawnToAll();
+                    if (areaEffectCloud != null) {
+                        List<Effect> effects = PotionType.get(PotionType.HARMING.id()).getEffects(PotionApplicationMode.DRINK);
+                        for (Effect effect : effects) {
+                            if (effect != null) {
+                                areaEffectCloud.cloudEffects.add(effect.setVisible(true).setAmbient(false));
+                            }
                         }
+                        areaEffectCloud.spawnToAll();
                     }
-                    areaEffectCloud.spawnToAll();
                 });
             }
         } else {
             setRouteTarget(entity, target);
             setLookTarget(entity, target);
         }
-        if (stayTick > 100) {
-            return false;
-        } else if (stayTick >= 0) {
-            entity.teleport(target);
-        }
-        return true;
+        return stayTick <= 100;
     }
 
 
     @Override
     public void onStart(EntityIntelligent entity) {
-        Player player = entity.getMemoryStorage().get(CoreMemoryTypes.NEAREST_PLAYER);
-        if (player == null) return;
-        setLookTarget(entity, player);
-        setRouteTarget(entity, player);
+        Vector3 target = resolvePerchTarget(entity);
+        setLookTarget(entity, target);
+        setRouteTarget(entity, target);
         stayTick = -1;
+        approachTicks = 0;
     }
 
     @Override

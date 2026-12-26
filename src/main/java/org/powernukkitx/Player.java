@@ -422,6 +422,7 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
     @Getter
     protected final PlayerChunkManager playerChunkManager;
     private boolean needDimensionChangeACK = false;
+    private boolean pendingRespawnChunkRefresh = false;
     /**
      * The level whose tick last updated this player. See {@link #isPreviousLevelStillTicking()}.
      */
@@ -2003,8 +2004,17 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         this.inventory.sendArmorContents(this);
         this.offhandInventory.sendContents(this);
 
-        boolean sendRespawnTeleport = !respawnPos.level.equals(this.level);
+        if (respawnPos.level != null && this.level != null
+                && respawnPos.level.getDimension() != this.level.getDimension()) {
+            this.prepareRespawnDimension(respawnPos, respawnPos);
+        }
+
+        boolean sendRespawnTeleport = !respawnPos.level.equals(this.level) || this.pendingRespawnChunkRefresh;
         this.teleport(respawnPos, TeleportCause.PLAYER_SPAWN, sendRespawnTeleport);
+        if (this.pendingRespawnChunkRefresh) {
+            this.pendingRespawnChunkRefresh = false;
+            this.refreshChunkRender();
+        }
 
         this.despawnFromAll();
         this.spawnToAll();
@@ -6687,6 +6697,7 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
 
         long[] oldChunks;
         synchronized (playerChunkManager) {
+            playerChunkManager.releasePendingChunkLoaders();
             oldChunks = playerChunkManager.getUsedChunks().toLongArray();
         }
 
@@ -6714,17 +6725,28 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
             return false;
         }
 
-        this.playerChunkManager.handleTeleport();
-        this.nextChunkOrderRun = 0;
-        this.newPosition = serverRespawnPosition;
-        this.positionChanged = true;
-
+        // Send dimension switch and world metadata BEFORE handleTeleport() queues target-dimension chunks,
+        // otherwise chunks sent while the client is still in the old dimension are discarded as ghost chunks.
         final ChangeDimensionPacket changeDimensionPacket = new ChangeDimensionPacket();
         changeDimensionPacket.setDimension(DimensionType.from(targetLevel.getDimension()));
-        changeDimensionPacket.setPosition(Vector3f.from(searchingSpawn.x, 32767, searchingSpawn.z));
+        changeDimensionPacket.setPosition(Vector3f.from(resolvedSpawn.x, resolvedSpawn.y + this.getEyeHeight(), resolvedSpawn.z));
         changeDimensionPacket.setRespawn(false);
-
         this.sendPacket(changeDimensionPacket);
+
+        Position targetSpawn = targetLevel.getSpawnLocation();
+        final SetSpawnPositionPacket spawnPositionPacket = new SetSpawnPositionPacket();
+        spawnPositionPacket.setSpawnPositionType(SpawnPositionType.WORLD_SPAWN);
+        spawnPositionPacket.setBlockPosition(targetSpawn.toNetwork().toInt());
+        spawnPositionPacket.setDimensionType(DimensionType.from(targetLevel.getDimension()));
+        this.sendPacket(spawnPositionPacket);
+
+        targetLevel.sendTime(this);
+
+        GameRulesChangedPacket gameRulesChanged = new GameRulesChangedPacket();
+        gameRulesChanged.getRulesData().getRulesList().addAll(targetLevel.getGameRules().toNetwork());
+        this.sendPacket(gameRulesChanged);
+
+        targetLevel.sendWeather(this);
 
         if (oldLevel.getDimension() == Level.DIMENSION_OVERWORLD || targetLevel.getDimension() == Level.DIMENSION_OVERWORLD) {
             this.server.broadcastSleepingPlayersStatus();
@@ -6735,10 +6757,15 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         dimensionAckPacket.setAction(PlayerActionType.CHANGE_DIMENSION_ACK);
         dimensionAckPacket.setBlockPosition(Vector3i.ZERO);
         dimensionAckPacket.setResultPos(Vector3i.ZERO);
-
         this.sendPacket(dimensionAckPacket);
 
         this.needDimensionChangeACK = false;
+        this.pendingRespawnChunkRefresh = true;
+
+        this.playerChunkManager.handleTeleport();
+        this.nextChunkOrderRun = 0;
+        this.newPosition = serverRespawnPosition;
+        this.positionChanged = true;
 
         updateTrackingPositions(true);
         this.scheduleUpdate();

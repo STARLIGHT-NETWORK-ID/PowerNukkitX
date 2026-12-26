@@ -16,24 +16,44 @@ import org.powernukkitx.nbt.tag.ListTag;
 
 public class StrafeExecutor implements EntityControl, IBehaviorExecutor {
 
+    private static final double MAX_ISLAND_RADIUS = 64.0;
     private boolean fired = false;
+    private int ticks = 0;
 
     public StrafeExecutor() {
     }
 
+    private Vector3 clampToIsland(EntityIntelligent entity, Player player) {
+        Vector3 origin = entity.getMemoryStorage().get(CoreMemoryTypes.STAY_NEARBY);
+        if (origin == null) {
+            origin = new Vector3(0, 84, 0);
+        }
+        double dx = player.x - origin.x;
+        double dz = player.z - origin.z;
+        double horizDist = Math.hypot(dx, dz);
+        if (horizDist <= MAX_ISLAND_RADIUS) {
+            return new Vector3(player.x, Math.max(76.0, Math.min(104.0, player.y + 8.0)), player.z);
+        }
+        double scale = MAX_ISLAND_RADIUS / horizDist;
+        return new Vector3(origin.x + dx * scale, Math.max(76.0, origin.y), origin.z + dz * scale);
+    }
+
     @Override
     public boolean execute(EntityIntelligent entity) {
-
-        if (fired) return false;
+        if (fired || ++ticks > 80) return false;
 
         Player player = entity.getMemoryStorage().get(CoreMemoryTypes.NEAREST_PLAYER);
         if (player == null) return false;
         setLookTarget(entity, player);
-        setRouteTarget(entity, player);
+        setRouteTarget(entity, clampToIsland(entity, player));
 
         if (entity.distance(player) <= 64) {
 
-            Vector3 toPlayerVector = new Vector3(player.x - entity.x, player.y - entity.y, player.z - entity.z).normalize();
+            Vector3 toPlayerVector = new Vector3(player.x - entity.x, player.y - entity.y, player.z - entity.z);
+            if (toPlayerVector.lengthSquared() < 1e-6) {
+                return false;
+            }
+            toPlayerVector = toPlayerVector.normalize();
 
             Location fireballLocation = entity.getLocation().add(toPlayerVector.multiply(5));
             double yaw = BVector3.getYawFromVector(toPlayerVector);
@@ -52,7 +72,9 @@ public class StrafeExecutor implements EntityControl, IBehaviorExecutor {
                             .add(new FloatTag(0)));
 
             Entity projectile = Entity.createEntity(EntityID.DRAGON_FIREBALL, entity.level.getChunk(entity.getChunkX(), entity.getChunkZ()), nbt);
-            projectile.spawnToAll();
+            if (projectile != null) {
+                projectile.spawnToAll();
+            }
             this.fired = true;
             return false;
         }
@@ -62,11 +84,12 @@ public class StrafeExecutor implements EntityControl, IBehaviorExecutor {
 
     @Override
     public void onStart(EntityIntelligent entity) {
+        this.fired = false;
+        this.ticks = 0;
         Player player = entity.getMemoryStorage().get(CoreMemoryTypes.NEAREST_PLAYER);
         if (player == null) return;
         setLookTarget(entity, player);
-        setRouteTarget(entity, player);
-        this.fired = false;
+        setRouteTarget(entity, clampToIsland(entity, player));
     }
 
     @Override

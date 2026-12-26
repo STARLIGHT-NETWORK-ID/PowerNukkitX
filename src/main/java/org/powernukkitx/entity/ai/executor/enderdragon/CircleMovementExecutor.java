@@ -53,10 +53,19 @@ public class CircleMovementExecutor implements EntityControl, IBehaviorExecutor 
     @Override
     public boolean execute(@NotNull EntityIntelligent entity) {
         if (entity.isEnablePitch()) entity.setEnablePitch(false);
-        if (needUpdateTarget(entity)) {
+        ticks++;
+        Vector3 origin = resolveOrigin(entity);
+        // Hard leash back to the central island origin if the dragon ever drifts or overshoots far away.
+        if (entity.toHorizontal().distance(origin.toHorizontal()) > 96.0) {
+            lastLocation = new Vector3(origin.x, Math.max(76.0, origin.y), origin.z);
+            ticks = 0;
+            if (entity.getMovementSpeed() != speed)
+                entity.setMovementSpeed(speed);
+            entity.getBehaviorGroup().setForceUpdateRoute(updateRouteImmediatelyWhenTargetChange);
+        } else if (needUpdateTarget(entity)) {
             this.circleLoc++;
-            Vector3 target = next(entity);
-            lastLocation = target;
+            lastLocation = next(entity);
+            ticks = 0;
             if (entity.getMovementSpeed() != speed)
                 entity.setMovementSpeed(speed);
             entity.getBehaviorGroup().setForceUpdateRoute(updateRouteImmediatelyWhenTargetChange);
@@ -70,6 +79,8 @@ public class CircleMovementExecutor implements EntityControl, IBehaviorExecutor 
     public void onStart(EntityIntelligent entity) {
         startLoc = Utils.rand(0, sections);
         circleLoc = 0;
+        lastLocation = null;
+        ticks = 0;
     }
 
     @Override
@@ -94,16 +105,25 @@ public class CircleMovementExecutor implements EntityControl, IBehaviorExecutor 
     }
 
     protected boolean needUpdateTarget(EntityIntelligent entity) {
-        entity.recalculateBoundingBox(false);
-        return lastLocation == null || entity.getBoundingBox().grow(10, 10, 10).isVectorInside(lastLocation);
+        if (lastLocation == null || ticks > 120) {
+            return true;
+        }
+        double horizontalDist = entity.toHorizontal().distance(lastLocation.toHorizontal());
+        return horizontalDist <= 14.0 && Math.abs(entity.y - lastLocation.y) <= 12.0;
+    }
+
+    private Vector3 resolveOrigin(EntityIntelligent entity) {
+        Vector3 origin = entity.getBehaviorGroup().getMemoryStorage().get(memory);
+        return origin != null ? origin : new Vector3(0, 84, 0);
     }
 
     protected Vector3 next(EntityIntelligent entity) {
-        Vector3 origin = entity.getBehaviorGroup().getMemoryStorage().get(memory);
+        Vector3 origin = resolveOrigin(entity);
         double angleIncrement = 360.0 / sections;
         double angle = Math.toRadians(((circleLoc + startLoc) * angleIncrement));
         double particleX = origin.getX() + Math.cos(angle) * size;
         double particleZ = origin.getZ() + Math.sin(angle) * size;
-        return new Vector3(particleX, origin.y + Utils.rand(-5, 7), particleZ);
+        double targetY = Math.max(72.0, Math.min(104.0, origin.y + Utils.rand(-6, 8)));
+        return new Vector3(particleX, targetY, particleZ);
     }
 }

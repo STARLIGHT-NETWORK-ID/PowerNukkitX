@@ -85,12 +85,12 @@ public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
                                 new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_PLAYER),
                                 new MemoryCheckNotEmptyEvaluator(CoreMemoryTypes.LAST_ENDER_CRYSTAL_DESTROY)
                         ))
-                .behavior(new CircleMovementExecutor(CoreMemoryTypes.STAY_NEARBY, 1f, true, 82, 12, 5))
+                .behavior(new CircleMovementExecutor(CoreMemoryTypes.STAY_NEARBY, 1f, true, 52, 12, 5))
                         .when(all(
                                 new MemoryCheckNotEmptyEvaluator(CoreMemoryTypes.STAY_NEARBY),
                                 new MemoryCheckEmptyEvaluator(CoreMemoryTypes.NEAREST_SHARED_ENTITY)
                         ))
-                .behavior(new CircleMovementExecutor(CoreMemoryTypes.STAY_NEARBY, 1f, true, 48, 8, 4))
+                .behavior(new CircleMovementExecutor(CoreMemoryTypes.STAY_NEARBY, 1f, true, 36, 8, 4))
                         .when(all(
                                 new MemoryCheckNotEmptyEvaluator(CoreMemoryTypes.STAY_NEARBY),
                                 new MemoryCheckNotEmptyEvaluator(CoreMemoryTypes.NEAREST_SHARED_ENTITY)
@@ -137,6 +137,9 @@ public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
         //Hack -> Ensures that Ender Dragon is always ticked.
         getLevel().getScheduler().scheduleTask(InternalPlugin.INSTANCE, this::scheduleUpdate);
         if (this.deadState) return super.onUpdate(currentTick);
+        if (getMemoryStorage().isEmpty(CoreMemoryTypes.STAY_NEARBY)) {
+            getMemoryStorage().put(CoreMemoryTypes.STAY_NEARBY, new Vector3(0, 84, 0));
+        }
 
         if (currentTick % 2 == 0) {
             if (currentTick % ((toHorizontal().distance(Vector2.ZERO) < 1) ? 10 : 20) == 0) {
