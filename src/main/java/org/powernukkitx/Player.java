@@ -925,7 +925,8 @@ public class Player extends EntityHuman implements CommandSender, ChunkLoader, I
         }
 
         if (this.getSpawn().second() == null || this.getSpawn().second() == SpawnPointType.WORLD) {
-            final Position worldSpawn = this.level.getSpawnLocation();
+            Level defaultLevel = this.getServer().getDefaultLevel();
+            final Position worldSpawn = (defaultLevel != null ? defaultLevel : this.level).getSpawnLocation();
             this.spawnPoint = new Position(
                 worldSpawn.x,
                 worldSpawn.y,
