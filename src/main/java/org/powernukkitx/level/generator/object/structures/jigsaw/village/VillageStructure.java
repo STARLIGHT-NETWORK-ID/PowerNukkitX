@@ -17,6 +17,10 @@ import org.powernukkitx.item.Item;
 import org.powernukkitx.item.ItemID;
 import org.powernukkitx.level.Level;
 import org.powernukkitx.level.Position;
+import org.powernukkitx.level.format.Chunk;
+import org.powernukkitx.level.format.IChunk;
+import org.powernukkitx.level.generator.ChunkGenerationState;
+import org.powernukkitx.level.generator.biome.OverworldBiomePicker;
 import org.powernukkitx.level.generator.object.BlockManager;
 import org.powernukkitx.level.generator.object.RandomizableContainer;
 import org.powernukkitx.level.generator.object.structures.StructureHelper;
@@ -53,13 +57,15 @@ public abstract class VillageStructure extends JigsawStructure {
 
     private static final double BEARD_THRESHOLD = 0.03;
     private static final Object2ObjectMap<String, String> VILLAGE_LOOT_CATEGORY_LOOKUP;
-    private final Map<BlockVector3, RandomizableContainer> pendingChestLoot = new HashMap<>();
+    private static final ThreadLocal<Map<BlockVector3, RandomizableContainer>> PENDING_CHEST_LOOT =
+            ThreadLocal.withInitial(HashMap::new);
 
     static {
         VILLAGE_LOOT_CATEGORY_LOOKUP = new Object2ObjectArrayMap<>();
         VILLAGE_LOOT_CATEGORY_LOOKUP.put("armorer", "armorer");
         VILLAGE_LOOT_CATEGORY_LOOKUP.put("butcher", "butcher");
         VILLAGE_LOOT_CATEGORY_LOOKUP.put("cartographer", "cartographer");
+        VILLAGE_LOOT_CATEGORY_LOOKUP.put("fisher", "fisher");
         VILLAGE_LOOT_CATEGORY_LOOKUP.put("fletcher", "fletcher");
         VILLAGE_LOOT_CATEGORY_LOOKUP.put("mason", "mason");
         VILLAGE_LOOT_CATEGORY_LOOKUP.put("shepherd", "shepherd");
@@ -75,9 +81,12 @@ public abstract class VillageStructure extends JigsawStructure {
     protected void postProcessStructure(StructureHelper helper) {
         List<Block> placedBlocks = new ArrayList<>(helper.getBlocks());
         Level level = helper.getLevel();
-        helper.addHook(() -> {
-            populatePendingChestLoot(level);
-        });
+        Map<BlockVector3, RandomizableContainer> pending = PENDING_CHEST_LOOT.get();
+        Map<BlockVector3, RandomizableContainer> lootSnapshot = pending.isEmpty() ? Map.of() : new HashMap<>(pending);
+        pending.clear();
+        if (!lootSnapshot.isEmpty()) {
+            helper.addHook(() -> populatePendingChestLoot(level, lootSnapshot));
+        }
         helper.applySubChunkUpdate();
 
         placedBlocks.stream()
@@ -116,10 +125,14 @@ public abstract class VillageStructure extends JigsawStructure {
             int centerX = (int) (jigsawSumX / jigsawCount);
             int centerZ = (int) (jigsawSumZ / jigsawCount);
             int baseY = level.getHighestBlockAt(centerX, centerZ) + 1;
+            if (baseY <= level.getMinHeight() + 1) {
+                baseY = helper.getOrigin().getY() + 1;
+            }
             int golemY = findSafeSpawnY(level, centerX, baseY, centerZ, 3);
             Entity golem = Entity.createEntity(EntityID.IRON_GOLEM,
                 new Position(centerX + 0.5, golemY, centerZ + 0.5, level));
             if (golem != null) {
+                golem.setPersistent(true);
                 golem.spawnToAll();
             }
         }
@@ -164,9 +177,10 @@ public abstract class VillageStructure extends JigsawStructure {
         if (loot == null) {
             return;
         }
+        Map<BlockVector3, RandomizableContainer> pending = PENDING_CHEST_LOOT.get();
         for (Block block : blockManager.getBlocks()) {
             if (block instanceof BlockChest) {
-                pendingChestLoot.put(block.asBlockVector3(), loot);
+                pending.put(block.asBlockVector3(), loot);
             }
         }
     }
@@ -180,6 +194,7 @@ public abstract class VillageStructure extends JigsawStructure {
             case "armorer" -> VillageChestLoot.ARMORER;
             case "butcher" -> VillageChestLoot.BUTCHER;
             case "cartographer" -> VillageChestLoot.CARTOGRAPHER;
+            case "fisher" -> VillageChestLoot.FISHER;
             case "fletcher" -> VillageChestLoot.FLETCHER;
             case "mason" -> VillageChestLoot.MASON;
             case "shepherd" -> VillageChestLoot.SHEPHERD;
@@ -207,7 +222,13 @@ public abstract class VillageStructure extends JigsawStructure {
     }
 
     protected void populatePendingChestLoot(Level level) {
-        for (Map.Entry<BlockVector3, RandomizableContainer> entry : pendingChestLoot.entrySet()) {
+        Map<BlockVector3, RandomizableContainer> pending = PENDING_CHEST_LOOT.get();
+        populatePendingChestLoot(level, pending);
+        pending.clear();
+    }
+
+    protected void populatePendingChestLoot(Level level, Map<BlockVector3, RandomizableContainer> pending) {
+        for (Map.Entry<BlockVector3, RandomizableContainer> entry : pending.entrySet()) {
             BlockVector3 pos = entry.getKey();
             Block block = level.getBlock(pos.getX(), pos.getY(), pos.getZ());
             if (!(block instanceof BlockChest chest)) {
@@ -218,7 +239,6 @@ public abstract class VillageStructure extends JigsawStructure {
             inventory.clearAll();
             entry.getValue().create(inventory, createVillageLootRandom(level, pos));
         }
-        pendingChestLoot.clear();
     }
 
     protected RandomSourceProvider createVillageLootRandom(Level level, BlockVector3 pos) {
@@ -294,12 +314,11 @@ public abstract class VillageStructure extends JigsawStructure {
                 blockManager.unsetBlockStateAt(block);
                 continue;
             }
-            level.getOrGenerateChunk(block.getChunkX(), block.getChunkZ());
-            int height = getPlacementY(level, block.getFloorX(), block.getFloorZ()) - 1;
+            int height = resolveStreetColumnHeight(level, block.getFloorX(), block.getFloorZ(), block.getFloorY() - 1);
             columnHeights.put(columnKey(block.getFloorX(), block.getFloorZ()), height);
             blockManager.unsetBlockStateAt(block);
             if (isStreet(block)) {
-                if(!blockManager.isCached(new BlockVector3(block.getFloorX(), height+1, block.getFloorZ()))) {
+                if (!blockManager.isCached(new BlockVector3(block.getFloorX(), height + 1, block.getFloorZ()))) {
                     blockManager.setBlockStateAt(block.getFloorX(), height + 1, block.getFloorZ(), BlockAir.STATE);
                     blockManager.setBlockStateAt(block.getFloorX(), height + 2, block.getFloorZ(), BlockAir.STATE);
                 }
@@ -310,11 +329,22 @@ public abstract class VillageStructure extends JigsawStructure {
         for (PNXStructure.Jigsaw jigsaw : jigsaws) {
             Integer height = columnHeights.get(columnKey(jigsaw.x, jigsaw.z));
             if (height == null) {
-                level.getOrGenerateChunk(jigsaw.x >> 4, jigsaw.z >> 4);
-                height = getPlacementY(level, jigsaw.x, jigsaw.z) - 1;
+                height = resolveStreetColumnHeight(level, jigsaw.x, jigsaw.z, jigsaw.y - 1);
             }
             jigsaw.y = height + 1;
         }
+    }
+
+    private int resolveStreetColumnHeight(Level level, int x, int z, int fallbackY) {
+        IChunk chunk = level.getChunk(x >> 4, z >> 4, false);
+        if (chunk != null && (!(chunk instanceof Chunk concreteChunk)
+                || concreteChunk.getGenerationState() != ChunkGenerationState.NEEDS_GENERATION)) {
+            return getPlacementY(level, x, z) - 1;
+        }
+        if (level.getBiomePicker() instanceof OverworldBiomePicker picker) {
+            return picker.predictSurfaceHeight(x, z);
+        }
+        return fallbackY;
     }
 
     protected long columnKey(int x, int z) {
@@ -433,13 +463,23 @@ public abstract class VillageStructure extends JigsawStructure {
         );
         static final VillageChestLoot DESERT_HOUSE = create(true, 3, 8,
             item(ItemID.CLAY_BALL, 1),
-            item(ItemID.DYE, 2, 1, 1, 1),
+            item(ItemID.GREEN_DYE, 0, 1, 1, 1),
             item(CACTUS, 0, 4, 1, 10),
             item(WHEAT, 0, 7, 1, 10),
             item(ItemID.BREAD, 0, 4, 1, 10),
             item(ItemID.BOOK, 1),
             item(DEADBUSH, 0, 3, 1, 2),
             item(ItemID.EMERALD, 0, 3, 1, 1)
+        );
+        static final VillageChestLoot FISHER = create(false, 1, 5,
+            item(ItemID.COD, 0, 3, 1, 2),
+            item(ItemID.SALMON, 0, 3, 1, 1),
+            item(ItemID.WATER_BUCKET, 0, 1, 1, 1),
+            item(BlockID.BARREL, 0, 3, 1, 1),
+            item(ItemID.WHEAT_SEEDS, 0, 3, 1, 3),
+            item(ItemID.EMERALD, 0, 1, 1, 2),
+            item(ItemID.COAL, 0, 3, 1, 6),
+            item(ItemID.FISHING_ROD, 0, 1, 1, 1)
         );
         static final VillageChestLoot FLETCHER = create(false, 1, 5,
             item(ItemID.EMERALD, 1),
@@ -532,7 +572,7 @@ public abstract class VillageStructure extends JigsawStructure {
             item(ItemID.REDSTONE, 0, 4, 1, 2),
             item(ItemID.BREAD, 0, 4, 1, 7),
             item(ItemID.ROTTEN_FLESH, 0, 4, 1, 7),
-            item(ItemID.DYE, 4, 4, 1, 1),
+            item(ItemID.LAPIS_LAZULI, 0, 4, 1, 1),
             item(ItemID.GOLD_INGOT, 0, 4, 1, 1),
             item(ItemID.EMERALD, 0, 4, 1, 1)
         );

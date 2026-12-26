@@ -4,6 +4,7 @@ import org.powernukkitx.level.Level;
 import org.powernukkitx.level.biome.BiomeID;
 import org.powernukkitx.level.format.IChunk;
 import org.powernukkitx.level.generator.ChunkGenerateContext;
+import org.powernukkitx.level.generator.biome.OverworldBiomePicker;
 import org.powernukkitx.level.generator.object.structures.StructureHelper;
 import org.powernukkitx.level.generator.object.structures.jigsaw.village.DesertVillageStructure;
 import org.powernukkitx.level.generator.object.structures.jigsaw.village.PlainsVillageStructure;
@@ -17,6 +18,8 @@ import org.powernukkitx.level.generator.populator.PopulatorStructure;
 import org.powernukkitx.level.generator.populator.placement.StructureRandomSpreadPlacement;
 import org.powernukkitx.level.generator.populator.placement.StructurePlacement;
 import org.powernukkitx.math.BlockVector3;
+
+import static org.powernukkitx.level.generator.stages.normal.NormalTerrainStage.SEA_LEVEL;
 
 public class VillagePopulator extends Populator implements PopulatorStructure {
 
@@ -66,13 +69,31 @@ public class VillagePopulator extends Populator implements PopulatorStructure {
     }
 
     protected int findGenerationY(IChunk chunk, Level level) {
+        int minSurfaceY = Math.max(level.getMinHeight() + 1, SEA_LEVEL - 8);
+        int[][] samples = {{7, 7}, {2, 2}, {13, 2}, {2, 13}, {13, 13}};
+        int bestY = Integer.MIN_VALUE;
+
+        for (int[] sample : samples) {
+            int lx = sample[0];
+            int lz = sample[1];
+            int y = chunk.getHeightMap(lx, lz);
+            while (y > minSurfaceY && chunk.getBlockState(lx, y, lz).toBlock().canBeReplaced()) {
+                y--;
+            }
+            if (y >= minSurfaceY && !chunk.getBlockState(lx, y, lz).toBlock().canBeReplaced()) {
+                bestY = Math.max(bestY, y);
+            }
+        }
+
+        if (bestY != Integer.MIN_VALUE) {
+            return bestY;
+        }
         int worldX = (chunk.getX() << 4) + 7;
         int worldZ = (chunk.getZ() << 4) + 7;
-        int y = level.getHeightMap(worldX, worldZ);
-        while (y > level.getMinHeight() && level.getBlock(worldX, y, worldZ).canBeReplaced()) {
-            y--;
+        if (level.getBiomePicker() instanceof OverworldBiomePicker picker) {
+            return Math.max(minSurfaceY, picker.predictSurfaceHeight(worldX, worldZ));
         }
-        return y;
+        return SEA_LEVEL;
     }
 
     protected static VillageStructure getVillageForBiome(int biome) {
