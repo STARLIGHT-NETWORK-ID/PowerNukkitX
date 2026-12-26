@@ -13,6 +13,7 @@ import java.util.ArrayList;
 
 import static org.powernukkitx.block.BlockID.CRIMSON_FUNGUS;
 import static org.powernukkitx.block.BlockID.CRIMSON_ROOTS;
+import static org.powernukkitx.block.BlockID.CRIMSON_STEM;
 
 public class CrimsonGrassesPopulator extends Populator {
 
@@ -26,13 +27,14 @@ public class CrimsonGrassesPopulator extends Populator {
         Level level = chunk.getLevel();
         random.setSeed(level.getSeed() ^ Level.chunkHash(chunkX, chunkZ));
         BlockManager object = new BlockManager(level);
+        BlockManager stageRoot = this.root;
         int amount = random.nextInt(128) + 192;
 
         for (int i = 0; i < amount; ++i) {
             int x = NukkitMath.randomRange(random, chunkX << 4, (chunkX << 4) + 15);
             int z = NukkitMath.randomRange(random, chunkZ << 4, (chunkZ << 4) + 15);
             if(level.getBiomeId(x, 0, z) != BiomeID.CRIMSON_FOREST) continue;
-            ArrayList<Integer> ys = this.getHighestWorkableBlocks(object, x, z);
+            ArrayList<Integer> ys = this.getHighestWorkableBlocks(stageRoot != null ? stageRoot : object, x, z);
             for (int y : ys) {
                 if (y <= 1) continue;
 
@@ -52,8 +54,10 @@ public class CrimsonGrassesPopulator extends Populator {
         int y;
         ArrayList<Integer> blockYs = new ArrayList<>();
         for (y = 128; y > 0; --y) {
-            String b = level.getBlockIdIfCachedOrLoaded(x, y, z);
-            if ((b == Block.CRIMSON_NYLIUM) && level.getBlockIfCachedOrLoaded(x, y + 1, z).isAir()) {
+            String b = level.getBlockIfQueuedOrLoaded(x, y, z).getId();
+            if (Block.CRIMSON_NYLIUM.equals(b)
+                    && level.getBlockIfQueuedOrLoaded(x, y + 1, z).isAir()
+                    && !CRIMSON_STEM.equals(level.getBlockIfQueuedOrLoaded(x, y + 2, z).getId())) {
                 blockYs.add(y + 1);
             }
         }
