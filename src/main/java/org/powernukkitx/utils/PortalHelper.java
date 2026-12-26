@@ -80,43 +80,49 @@ public final class PortalHelper implements BlockID {
         int y = baseY;
         int z = baseZ - 1;
 
-        // Clear a 4x4x3 safe chamber around the portal (keeping bedrock untouched)
+        // 1. Clear a 4x4x3 safe chamber around the portal (keeping bedrock untouched) without neighbor updates
+        //    so adjacent lava/gravel cannot disturb construction.
         for (int xx = 0; xx <= 3; xx++) {
             for (int yy = 1; yy <= 4; yy++) {
                 for (int zz = 0; zz <= 2; zz++) {
                     Block block = lvl.getBlock(x + xx, y + yy, z + zz);
                     if (!BlockID.BEDROCK.equals(block.getId())) {
-                        lvl.setBlock(x + xx, y + yy, z + zz, Block.get(AIR), false, true);
+                        lvl.setBlock(x + xx, y + yy, z + zz, Block.get(AIR), true, false);
                     }
                 }
             }
         }
-        // Build solid obsidian floor apron (z = baseZ - 1, baseZ, baseZ + 1) so portal is safe over lava or air
-        lvl.setBlock(x + 1, y, z, obsidian, false, true);
-        lvl.setBlock(x + 2, y, z, obsidian, false, true);
-        z++;
-        lvl.setBlock(x, y, z, obsidian, false, true);
-        lvl.setBlock(x + 1, y, z, obsidian, false, true);
-        lvl.setBlock(x + 2, y, z, obsidian, false, true);
-        lvl.setBlock(x + 3, y, z, obsidian, false, true);
-        z++;
-        lvl.setBlock(x + 1, y, z, obsidian, false, true);
-        lvl.setBlock(x + 2, y, z, obsidian, false, true);
-        z--;
-        // Build the sides and portal blocks (portal interior at baseX..baseX+1, baseY+1..baseY+3, baseZ)
-        for (int i = 0; i < 3; i++) {
-            y++;
-            lvl.setBlock(x, y, z, obsidian, false, true);
-            lvl.setBlock(x + 1, y, z, netherPortal, false, true);
-            lvl.setBlock(x + 2, y, z, netherPortal, false, true);
-            lvl.setBlock(x + 3, y, z, obsidian, false, true);
+
+        // 2. Build the ENTIRE obsidian frame & floor apron first (direct=true, update=false).
+        //    Floor apron (z = baseZ - 1, baseZ, baseZ + 1) makes the arrival safe over lava seas or voids.
+        lvl.setBlock(x + 1, y, z, obsidian.clone(), true, false);
+        lvl.setBlock(x + 2, y, z, obsidian.clone(), true, false);
+        int frameZ = baseZ;
+        lvl.setBlock(x, y, frameZ, obsidian.clone(), true, false);
+        lvl.setBlock(x + 1, y, frameZ, obsidian.clone(), true, false);
+        lvl.setBlock(x + 2, y, frameZ, obsidian.clone(), true, false);
+        lvl.setBlock(x + 3, y, frameZ, obsidian.clone(), true, false);
+        lvl.setBlock(x + 1, y, frameZ + 1, obsidian.clone(), true, false);
+        lvl.setBlock(x + 2, y, frameZ + 1, obsidian.clone(), true, false);
+
+        // Left & right obsidian pillars (y = baseY + 1 .. baseY + 3)
+        for (int dy = 1; dy <= 3; dy++) {
+            lvl.setBlock(x, baseY + dy, frameZ, obsidian.clone(), true, false);
+            lvl.setBlock(x + 3, baseY + dy, frameZ, obsidian.clone(), true, false);
         }
-        // Build the top
-        y++;
-        lvl.setBlock(x, y, z, obsidian, false, true);
-        lvl.setBlock(x + 1, y, z, obsidian, false, true);
-        lvl.setBlock(x + 2, y, z, obsidian, false, true);
-        lvl.setBlock(x + 3, y, z, obsidian, false, true);
+
+        // Top obsidian bar (y = baseY + 4) — MUST be placed before interior portal blocks!
+        lvl.setBlock(x, baseY + 4, frameZ, obsidian.clone(), true, false);
+        lvl.setBlock(x + 1, baseY + 4, frameZ, obsidian.clone(), true, false);
+        lvl.setBlock(x + 2, baseY + 4, frameZ, obsidian.clone(), true, false);
+        lvl.setBlock(x + 3, baseY + 4, frameZ, obsidian.clone(), true, false);
+
+        // 3. Fill all 6 interior portal blocks with update=false so BlockPortal.onUpdate() cannot
+        //    destroy the plane mid-loop before neighboring portal blocks are placed.
+        for (int dy = 1; dy <= 3; dy++) {
+            lvl.setBlock(x + 1, baseY + dy, frameZ, netherPortal.clone(), true, false);
+            lvl.setBlock(x + 2, baseY + dy, frameZ, netherPortal.clone(), true, false);
+        }
 
         if (lvl.getPortalManager() != null) {
             lvl.getPortalManager().registerPortal(

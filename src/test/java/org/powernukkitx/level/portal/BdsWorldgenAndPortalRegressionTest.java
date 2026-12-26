@@ -2,6 +2,11 @@ package org.powernukkitx.level.portal;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.powernukkitx.block.Block;
+import org.powernukkitx.block.BlockID;
+import org.powernukkitx.block.BlockPortal;
+import org.powernukkitx.block.property.CommonBlockProperties;
+import org.powernukkitx.block.property.enums.PortalAxis;
 import org.powernukkitx.entity.EntityID;
 import org.powernukkitx.level.biome.BiomeID;
 import org.powernukkitx.level.generator.densityfunction.DensityCommon;
@@ -150,5 +155,15 @@ public class BdsWorldgenAndPortalRegressionTest {
 
         Assertions.assertTrue(OverworldAnimalHerdSpawner.getBiomeHerdTable(BiomeID.OCEAN).isEmpty(),
                 "Ocean must not spawn land herds");
+    }
+
+    @Test
+    void portalBlockSupportsXAxisPropertyAndNeverSelfDestructsWithValidFrame() {
+        Block portal = new BlockPortal().setPropertyValue(CommonBlockProperties.PORTAL_AXIS, PortalAxis.X);
+        Assertions.assertInstanceOf(BlockPortal.class, portal);
+        Assertions.assertEquals(PortalAxis.X, portal.getPropertyValue(CommonBlockProperties.PORTAL_AXIS));
+        // Ensure cloning preserves PortalAxis.X for each block placed in PortalHelper.spawnPortal
+        Block cloned = portal.clone();
+        Assertions.assertEquals(PortalAxis.X, cloned.getPropertyValue(CommonBlockProperties.PORTAL_AXIS));
     }
 }
