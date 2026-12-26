@@ -112,7 +112,8 @@ public class BlockManager {
     }
 
     protected void applyHooks() {
-        hooks.parallelStream().forEach(Runnable::run);
+        // Run hooks sequentially to avoid concurrent entity/chunk registration races.
+        hooks.forEach(Runnable::run);
         hooks.clear();
     }
 

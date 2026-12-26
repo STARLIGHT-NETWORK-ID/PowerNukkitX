@@ -265,11 +265,50 @@ public class EntityEnderDragon extends EntityBoss implements EntityFlyable {
         bossEventPacket.setEventType(BossEventUpdateType.ADD);
         bossEventPacket.setName(this.getName());
         bossEventPacket.setFilteredName(this.getName());
-        bossEventPacket.setHealthPercent(health / getHealthMax());
+        float max = Math.max(1f, getHealthMax());
+        bossEventPacket.setHealthPercent(Math.max(0f, Math.min(1f, getHealthCurrent() / max)));
         bossEventPacket.setOverlay(BossBarOverlay.PROGRESS);
         bossEventPacket.setColor(BossBarColor.PURPLE);
         bossEventPacket.setPlayerID(player.uniqueIdLong());
         player.sendPacket(bossEventPacket);
+    }
+
+    @Override
+    public BossBarColor getBossBarColor() {
+        return BossBarColor.PURPLE;
+    }
+
+    @Override
+    public void setHealthCurrent(float health) {
+        super.setHealthCurrent(health);
+        if (this.getLevel() == null || this.getLevel().getDimension() != Level.DIMENSION_THE_END) {
+            return;
+        }
+        final BossEventPacket bossEventPacket = new BossEventPacket();
+        bossEventPacket.setTargetActorID(this.uniqueIdLong());
+        bossEventPacket.setEventType(BossEventUpdateType.UPDATE_PERCENT);
+        bossEventPacket.setName(this.getName());
+        bossEventPacket.setFilteredName(this.getName());
+        float max = Math.max(1f, getHealthMax());
+        bossEventPacket.setHealthPercent(Math.max(0f, Math.min(1f, health / max)));
+        bossEventPacket.setColor(BossBarColor.PURPLE);
+        bossEventPacket.setOverlay(BossBarOverlay.PROGRESS);
+        for (Player player : this.getLevel().getPlayers().values()) {
+            if (player.isOnline() && player.spawned && player.x * player.x + player.z * player.z <= 192.0 * 192.0) {
+                player.sendPacket(bossEventPacket);
+            }
+        }
+    }
+
+    @Override
+    protected boolean shouldRemoveBossBarOnDespawn(Player player) {
+        if (this.getLevel() != null && this.getLevel().getDimension() == Level.DIMENSION_THE_END
+                && player.isOnline() && player.getLevel() == this.getLevel()
+                && player.x * player.x + player.z * player.z <= 192.0 * 192.0) {
+            // Keep dragon bossbar visible across the main End island; EndDragonFight manages removal.
+            return false;
+        }
+        return true;
     }
 
     @Override

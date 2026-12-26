@@ -142,7 +142,12 @@ public class ObjectObsidianPillar extends ObjectGenerator {
         level.setBlockStateAt(x, height, z, BlockBedrock.PROPERTIES.getBlockState(INFINIBURN_BIT.createValue(true)));
         level.setBlockStateAt(x, height + 1, z, BlockFire.PROPERTIES.getDefaultState());
         level.addHook(() -> {
+            org.powernukkitx.level.format.IChunk crystalChunk = level.getLevel().getChunk(x >> 4, z >> 4, true);
+            if (crystalChunk == null) {
+                return;
+            }
             CompoundTag nbt = new CompoundTag()
+                    .putBoolean("ShowBottom", true)
                     .putList("Pos", new ListTag<FloatTag>()
                             .add(new FloatTag(x + 0.5))
                             .add(new FloatTag(height + 1))
@@ -155,7 +160,7 @@ public class ObjectObsidianPillar extends ObjectGenerator {
                             .add(new FloatTag(new Random().nextFloat() * 360))
                             .add(new FloatTag(0)));
 
-            Entity entity = Entity.createEntity(Entity.ENDER_CRYSTAL, level.getChunk(position.getChunkX(), position.getChunkZ()), nbt);
+            Entity entity = Entity.createEntity(Entity.ENDER_CRYSTAL, crystalChunk, nbt);
             if (entity instanceof EntityEnderCrystal crystal && beamTarget != null) {
                 crystal.setInvulnerable(true);
                 crystal.setBeamTarget(beamTarget);

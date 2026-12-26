@@ -22,6 +22,7 @@ public class EnderDragonPopulator extends Populator {
         IChunk chunk = context.getChunk();
         if(chunk.getX() == 1 && chunk.getZ() == 0) { //We check for 1, 0 because 0, 0 gets loaded on level load. The dragon may not spawn then.
             if(Arrays.stream(chunk.getLevel().getEntities()).anyMatch(entity -> entity instanceof EntityEnderDragon)) return;
+            IChunk spawnChunk = chunk.getLevel().getChunk(0, 0, true);
             CompoundTag nbt = new CompoundTag()
                     .putList("Pos", new ListTag<FloatTag>()
                             .add(new FloatTag( 0.5))
@@ -34,7 +35,7 @@ public class EnderDragonPopulator extends Populator {
                     .putList("Rotation", new ListTag<FloatTag>()
                             .add(new FloatTag(new Random().nextFloat() * 360))
                             .add(new FloatTag(0)));
-            Entity entity = Entity.createEntity(Entity.ENDER_DRAGON, chunk, nbt);
+            Entity entity = Entity.createEntity(Entity.ENDER_DRAGON, spawnChunk, nbt);
             if (entity instanceof EntityEnderDragon dragon) {
                 dragon.spawnToAll();
                 var fight = chunk.getLevel().getEndDragonFight();

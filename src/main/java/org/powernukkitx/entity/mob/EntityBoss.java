@@ -47,14 +47,19 @@ public abstract class EntityBoss extends EntityMob {
 
     @Override
     public void despawnFrom(Player player) {
+        boolean removeBossBar = shouldRemoveBossBarOnDespawn(player) && getViewers().containsKey(player.getLoaderId());
         super.despawnFrom(player);
-        if (getViewers().containsKey(player.getLoaderId())) {
+        if (removeBossBar) {
             final BossEventPacket bossEventPacket = new BossEventPacket();
             bossEventPacket.setTargetActorID(this.uniqueIdLong());
             bossEventPacket.setPlayerID(player.uniqueIdLong());
             bossEventPacket.setEventType(BossEventUpdateType.REMOVE);
             player.sendPacket(bossEventPacket);
         }
+    }
+
+    protected boolean shouldRemoveBossBarOnDespawn(Player player) {
+        return true;
     }
 
     protected boolean canBreakBlock(Block block) {

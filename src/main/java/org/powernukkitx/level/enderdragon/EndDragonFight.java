@@ -1,5 +1,6 @@
 package org.powernukkitx.level.enderdragon;
 
+import org.powernukkitx.Player;
 import org.powernukkitx.block.Block;
 import org.powernukkitx.block.BlockAir;
 import org.powernukkitx.block.BlockBedrock;
@@ -21,12 +22,17 @@ import org.powernukkitx.math.BlockVector3;
 import org.powernukkitx.math.SimpleAxisAlignedBB;
 import org.powernukkitx.math.Vector3;
 import org.powernukkitx.nbt.tag.CompoundTag;
+import org.powernukkitx.nbt.tag.FloatTag;
 import org.powernukkitx.nbt.tag.IntTag;
 import org.powernukkitx.nbt.tag.ListTag;
 import org.cloudburstmc.protocol.bedrock.data.SoundEvent;
+import org.cloudburstmc.protocol.bedrock.data.payload.boss.BossEventUpdateType;
+import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Coordinates Ender Dragon fight state for an End level. It tracks dragon life-cycle, exit portal and gateway
@@ -63,6 +69,12 @@ public final class EndDragonFight {
     private boolean respawnRecoveryPending;
     private boolean previouslyKilled;
     private boolean initialized;
+    private int syncTickCounter;
+    private int initialCrystalCheckMask;
+    private static final int ALL_PILLARS_MASK = (1 << 10) - 1;
+    private long activeBossBarActorId;
+    private final Set<Long> bossBarViewers = new HashSet<>();
+    private static final double BOSS_BAR_RADIUS_SQ = 192.0 * 192.0;
 
     /**
      * Creates a new EndDragonFight instance.
@@ -109,6 +121,7 @@ public final class EndDragonFight {
         this.respawnStage = fight.getByte("IsRespawning") != 0 ? RESPAWN_STAGE_START : RESPAWN_STAGE_NONE;
         this.respawnRecoveryPending = this.respawnStage != RESPAWN_STAGE_NONE;
         this.previouslyKilled = fight.getByte("PreviouslyKilled") != 0;
+        this.initialCrystalCheckMask = fight.getInt("InitialCrystalsMask");
 
         if (fight.containsList("ExitPortalLocation")) {
             ListTag<IntTag> exitPortal = fight.getList("ExitPortalLocation", IntTag.class);
@@ -201,6 +214,7 @@ public final class EndDragonFight {
         previouslyKilled = true;
         setRespawnStage(RESPAWN_STAGE_NONE);
         respawnCrystals.clear();
+        clearBossBars();
         save();
     }
 
@@ -262,6 +276,9 @@ public final class EndDragonFight {
      * Advances this object by one server tick.
      */
     public void tick() {
+        if ((++syncTickCounter % 10) == 0) {
+            syncDragonAndBossBar();
+        }
         if (respawnStage == RESPAWN_STAGE_NONE) return;
 
         if (respawnCrystals.size() == 0) {
@@ -290,6 +307,172 @@ public final class EndDragonFight {
             case RESPAWN_STAGE_PILLARS -> tickRespawnPillars(time);
             case RESPAWN_STAGE_DRAGON -> tickRespawnDragon(time);
             default -> setRespawnStage(RESPAWN_STAGE_NONE);
+        }
+    }
+
+    private void clearBossBars() {
+        if (bossBarViewers.isEmpty()) {
+            activeBossBarActorId = 0L;
+            return;
+        }
+        long actorId = activeBossBarActorId != 0L ? activeBossBarActorId : dragonUniqueId;
+        for (Player player : level.getPlayers().values()) {
+            if (bossBarViewers.contains(player.uniqueIdLong()) && actorId != 0L) {
+                sendRemoveBossBar(player, actorId);
+            }
+        }
+        bossBarViewers.clear();
+        activeBossBarActorId = 0L;
+    }
+
+    private void sendRemoveBossBar(Player player, long actorId) {
+        final BossEventPacket packet = new BossEventPacket();
+        packet.setTargetActorID(actorId);
+        packet.setPlayerID(player.uniqueIdLong());
+        packet.setEventType(BossEventUpdateType.REMOVE);
+        player.sendPacket(packet);
+    }
+
+    private void syncDragonAndBossBar() {
+        if (dragonKilled || respawnStage != RESPAWN_STAGE_NONE) {
+            clearBossBars();
+            return;
+        }
+        if (level.getPlayers().isEmpty()) {
+            bossBarViewers.clear();
+            return;
+        }
+
+        boolean playerNearIsland = false;
+        for (Player player : level.getPlayers().values()) {
+            if (player.isOnline() && player.spawned && player.x * player.x + player.z * player.z <= BOSS_BAR_RADIUS_SQ) {
+                playerNearIsland = true;
+                break;
+            }
+        }
+        if (!playerNearIsland) {
+            clearBossBars();
+            return;
+        }
+
+        EntityEnderDragon dragon = findLiveDragon();
+        if (dragon == null) {
+            IChunk spawnChunk = level.getChunk(0, 0, true);
+            if (spawnChunk != null) {
+                CompoundTag nbt = new CompoundTag()
+                        .putList("Pos", new ListTag<FloatTag>()
+                                .add(new FloatTag(0.5))
+                                .add(new FloatTag(128))
+                                .add(new FloatTag(0.5)))
+                        .putList("Motion", new ListTag<FloatTag>()
+                                .add(new FloatTag(0))
+                                .add(new FloatTag(0))
+                                .add(new FloatTag(0)))
+                        .putList("Rotation", new ListTag<FloatTag>()
+                                .add(new FloatTag(0))
+                                .add(new FloatTag(0)));
+                Entity entity = Entity.createEntity(Entity.ENDER_DRAGON, spawnChunk, nbt);
+                if (entity instanceof EntityEnderDragon created) {
+                    created.spawnToAll();
+                    onDragonSpawned(created);
+                    dragon = created;
+                }
+            }
+        }
+
+        if (!previouslyKilled && initialCrystalCheckMask != ALL_PILLARS_MASK) {
+            ensureInitialPillarCrystals();
+        }
+
+        if (dragon == null) {
+            return;
+        }
+
+        if (activeBossBarActorId != 0L && activeBossBarActorId != dragon.uniqueIdLong()) {
+            clearBossBars();
+        }
+        activeBossBarActorId = dragon.uniqueIdLong();
+
+        Set<Long> currentNear = new HashSet<>();
+        for (Player player : level.getPlayers().values()) {
+            if (!player.isOnline() || !player.spawned) {
+                continue;
+            }
+            long uid = player.uniqueIdLong();
+            boolean inRange = player.x * player.x + player.z * player.z <= BOSS_BAR_RADIUS_SQ;
+            if (inRange) {
+                currentNear.add(uid);
+                if (bossBarViewers.add(uid)) {
+                    dragon.addBossbar(player);
+                }
+            } else if (bossBarViewers.remove(uid)) {
+                sendRemoveBossBar(player, activeBossBarActorId);
+            }
+        }
+        bossBarViewers.retainAll(currentNear);
+    }
+
+    private EntityEnderDragon findLiveDragon() {
+        for (Entity entity : level.getEntities()) {
+            if (entity instanceof EntityEnderDragon dragon && !dragon.isClosed() && dragon.isAlive()) {
+                return dragon;
+            }
+        }
+        return null;
+    }
+
+    private void ensureInitialPillarCrystals() {
+        int prevMask = initialCrystalCheckMask;
+        for (int i = 0; i < 10; i++) {
+            int bit = 1 << i;
+            if ((initialCrystalCheckMask & bit) != 0) {
+                continue;
+            }
+            ObjectObsidianPillar pillar = ObjectObsidianPillar.fromSeed(level.getSeed(), i);
+            int x = pillar.getX();
+            int y = pillar.getHeight();
+            int z = pillar.getZ();
+            IChunk chunk = level.getChunk(x >> 4, z >> 4, false);
+            if (chunk == null) {
+                continue;
+            }
+            // Wait until this pillar has actually generated its bedrock cap.
+            if (!(level.getBlock(x, y, z) instanceof BlockBedrock)) {
+                continue;
+            }
+            initialCrystalCheckMask |= bit;
+            SimpleAxisAlignedBB box = new SimpleAxisAlignedBB(x - 2, y - 2, z - 2, x + 3, y + 4, z + 3);
+            boolean hasCrystal = false;
+            for (Entity entity : level.getNearbyEntities(box)) {
+                if (entity instanceof EntityEnderCrystal && !entity.isClosed()) {
+                    hasCrystal = true;
+                    break;
+                }
+            }
+            if (hasCrystal) {
+                continue;
+            }
+            CompoundTag nbt = new CompoundTag()
+                    .putBoolean("ShowBottom", true)
+                    .putList("Pos", new ListTag<FloatTag>()
+                            .add(new FloatTag(x + 0.5))
+                            .add(new FloatTag(y + 1))
+                            .add(new FloatTag(z + 0.5)))
+                    .putList("Motion", new ListTag<FloatTag>()
+                            .add(new FloatTag(0))
+                            .add(new FloatTag(0))
+                            .add(new FloatTag(0)))
+                    .putList("Rotation", new ListTag<FloatTag>()
+                            .add(new FloatTag(0))
+                            .add(new FloatTag(0)));
+            Entity entity = Entity.createEntity(Entity.ENDER_CRYSTAL, chunk, nbt);
+            if (entity != null) {
+                entity.spawnToAll();
+            }
+        }
+        if (initialCrystalCheckMask != prevMask) {
+            ensureStoredState();
+            save();
         }
     }
 
@@ -587,7 +770,8 @@ public final class EndDragonFight {
                     .putByte("DragonSpawned", dragonSpawned ? 1 : 0)
                     .putLong("DragonUUID", dragonUniqueId)
                     .putByte("IsRespawning", respawnStage != RESPAWN_STAGE_NONE ? 1 : 0)
-                    .putByte("PreviouslyKilled", previouslyKilled ? 1 : 0);
+                    .putByte("PreviouslyKilled", previouslyKilled ? 1 : 0)
+                    .putInt("InitialCrystalsMask", initialCrystalCheckMask);
 
             if (hasExitPortalLocation) {
                 fight.putList("ExitPortalLocation", new ListTag<IntTag>()
