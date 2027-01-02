@@ -422,16 +422,16 @@ public class EntitySpider extends EntityMob implements EntityWalkable, EntityArt
         return EntityAI.of(this)
                 .behavior(new PlaySoundExecutor(Sound.MOB_SPIDER_SAY))
                         .when(new RandomSoundEvaluator())
-                .behavior(new FleeFromTargetExecutor(CoreMemoryTypes.NEAREST_SHARED_ENTITY, 0.3f, true, 9))
+                .behavior(new FleeFromTargetExecutor(CoreMemoryTypes.NEAREST_SHARED_ENTITY, 0.25f, true, 9))
                         .when(new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_SHARED_ENTITY))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.3f, 40, true, 30))
+                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.23f, 40, true, 30))
                         .when(new EntityCheckEvaluator(CoreMemoryTypes.ATTACK_TARGET))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_SUITABLE_ATTACK_TARGET, 0.3f, 40, true, 30))
+                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_SUITABLE_ATTACK_TARGET, 0.23f, 40, true, 30))
                         .when(all(
                         new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_SUITABLE_ATTACK_TARGET),
                         entity -> getLevel().getFullLight(this) <= 11
                         ))
-                .behavior(new FlatRandomRoamExecutor(0.3f, 12, 100, false, -1, true, 10))
+                .behavior(new FlatRandomRoamExecutor(0.19f, 12, 100, false, -1, true, 10))
                 .sensors(
                         new NearestTargetEntitySensor<>(0, 16, 20, List.of(CoreMemoryTypes.NEAREST_SUITABLE_ATTACK_TARGET), this::attackTarget),
                         new NearestEntitySensor(EntityArmadillo.class, CoreMemoryTypes.NEAREST_SHARED_ENTITY, 42, 0, ISensor.DEFAULT_TARGETING_PERIOD)

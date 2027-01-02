@@ -1,7 +1,7 @@
 package org.powernukkitx.entity.mob;
 
 import org.powernukkitx.Player;
-import org.powernukkitx.block.Block;
+import org.powernukkitx.entity.Entity;
 import org.powernukkitx.entity.EntityIntelligent;
 import org.powernukkitx.entity.EntityWalkable;
 import org.powernukkitx.entity.ai.EntityAI;
@@ -26,6 +26,8 @@ import org.powernukkitx.entity.ai.sensor.NearestEntitySensor;
 import org.powernukkitx.entity.ai.sensor.PlayerStaringSensor;
 import org.powernukkitx.entity.components.HealthComponent;
 import org.powernukkitx.entity.components.MovementComponent;
+import org.powernukkitx.entity.item.EntityAreaEffectCloud;
+import org.powernukkitx.entity.projectile.EntityDragonFireball;
 import org.powernukkitx.entity.projectile.EntityProjectile;
 import org.powernukkitx.event.entity.EntityDamageByEntityEvent;
 import org.powernukkitx.event.entity.EntityDamageEvent;
@@ -81,12 +83,15 @@ public class EntityEnderman extends EntityMob implements EntityWalkable {
                                         new PassByTimeEvaluator(CoreMemoryTypes.LAST_BE_ATTACKED_TIME, 0, 10)
                                 )
                         ))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.45f, 64, true, 30))
+                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.35f, 64, true, 30))
                         .when(all(
                                 new EntityCheckEvaluator(CoreMemoryTypes.ATTACK_TARGET),
                                 any(
-                                        entity -> getMemoryStorage().get(CoreMemoryTypes.ATTACK_TARGET) instanceof Player holder && holder.getInventory() != null && !holder.getInventory().getHelmet().getId().equals(Block.CARVED_PUMPKIN),
-                                        entity -> getMemoryStorage().get(CoreMemoryTypes.ATTACK_TARGET) instanceof EntityIntelligent
+                                        entity -> getMemoryStorage().get(CoreMemoryTypes.ATTACK_TARGET) instanceof Player p && (p.isSurvival() || p.isAdventure()),
+                                        entity -> {
+                                            Entity target = getMemoryStorage().get(CoreMemoryTypes.ATTACK_TARGET);
+                                            return target instanceof EntityIntelligent && !(target instanceof EntityEnderDragon) && !(target instanceof EntityEnderman);
+                                        }
                                 )
                         ))
                 .behavior(new EndermanBlockExecutor())
@@ -95,9 +100,9 @@ public class EntityEnderman extends EntityMob implements EntityWalkable {
                                 entity -> getLevel().getTick()%60 == 0,
                                 new ProbabilityEvaluator(1,20)
                         ))
-                .behavior(new FlatRandomRoamExecutor(0.3f, 12, 100, false, -1, true, 10))
+                .behavior(new FlatRandomRoamExecutor(0.23f, 12, 100, false, -1, true, 10))
                 .sensors(
-                        new PlayerStaringSensor(64, 20, false),
+                        new PlayerStaringSensor(64, 5, true),
                         new NearestEntitySensor(EntityEndermite.class, CoreMemoryTypes.NEAREST_ENDERMITE, 64, 0, ISensor.DEFAULT_TARGETING_PERIOD)
                 )
                 .controllers(new WalkController(), new LookController(true, true))
@@ -128,7 +133,7 @@ public class EntityEnderman extends EntityMob implements EntityWalkable {
 
     @Override
     protected @Nullable MovementComponent getComponentMovement() {
-        float behaviorMovement = this.isAngry() ? 0.45f : 0.3f;
+        float behaviorMovement = this.isAngry() ? 0.35f : 0.23f;
         return MovementComponent.value(behaviorMovement);
     }
 
@@ -166,18 +171,54 @@ public class EntityEnderman extends EntityMob implements EntityWalkable {
     }
 
 
+    private static boolean isDragonOrHazardDamager(Entity damager) {
+        return damager instanceof EntityEnderDragon
+                || damager instanceof EntityDragonFireball
+                || damager instanceof EntityAreaEffectCloud
+                || damager instanceof EntityEnderman;
+    }
+
     @Override
     public boolean attack(EntityDamageEvent source) {
-        if(source.getCause() == EntityDamageEvent.DamageCause.PROJECTILE) {
-            if(source instanceof EntityDamageByEntityEvent event) {
-                if(event.getDamager() instanceof EntityProjectile projectile){
-                    getMemoryStorage().put(CoreMemoryTypes.ATTACK_TARGET, projectile.shootingEntity);
+        if (source.getCause() == EntityDamageEvent.DamageCause.PROJECTILE) {
+            if (source instanceof EntityDamageByEntityEvent event) {
+                if (event.getDamager() instanceof EntityProjectile projectile) {
+                    Entity shooter = projectile.shootingEntity;
+                    if (shooter != null && !isDragonOrHazardDamager(shooter)
+                            && (!(shooter instanceof Player p) || p.isSurvival() || p.isAdventure())) {
+                        getMemoryStorage().put(CoreMemoryTypes.ATTACK_TARGET, shooter);
+                    }
                 }
             }
             new TeleportExecutor(16, 5, 16).execute(this);
             source.setCancelled();
             return false;
         }
+
+        // Prevent Dragon hits / Dragon Fireball / Dragon Breath from aggroing Enderman onto the Dragon or nearby Players.
+        if (source instanceof EntityDamageByEntityEvent event && isDragonOrHazardDamager(event.getDamager())) {
+            Entity previousTarget = getMemoryStorage().get(CoreMemoryTypes.ATTACK_TARGET);
+            boolean hit = super.attack(source);
+            if (previousTarget != null && !isDragonOrHazardDamager(previousTarget)) {
+                getMemoryStorage().put(CoreMemoryTypes.ATTACK_TARGET, previousTarget);
+            } else {
+                getMemoryStorage().clear(CoreMemoryTypes.ATTACK_TARGET);
+                getMemoryStorage().clear(CoreMemoryTypes.STARING_PLAYER);
+            }
+            if (hit) {
+                new TeleportExecutor(16, 5, 16).execute(this);
+            }
+            return hit;
+        }
+
+        if (source.getCause() == EntityDamageEvent.DamageCause.MAGIC) {
+            boolean hit = super.attack(source);
+            if (hit) {
+                new TeleportExecutor(16, 5, 16).execute(this);
+            }
+            return hit;
+        }
+
         return super.attack(source);
     }
 }

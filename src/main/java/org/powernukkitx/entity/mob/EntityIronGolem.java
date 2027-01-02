@@ -141,6 +141,11 @@ public class EntityIronGolem extends EntityGolem {
     }
 
     @Override
+    public float getKnockbackResistance() {
+        return 1.0f;
+    }
+
+    @Override
     protected void initEntity() {
         super.initEntity();
         this.syncAttribute(getHealthAttribute());

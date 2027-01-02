@@ -610,8 +610,11 @@ public abstract class EntityLiving extends Entity implements EntityDamageable {
         }
 
         float resist = this.getKnockbackResistance();
+        if (resist >= 1.0f) {
+            return;
+        }
         base *= (1.0 - resist);
-        if (f < 1.0e-6) {
+        if (base <= 1.0e-6 || f < 1.0e-6) {
             return;
         }
 

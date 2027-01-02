@@ -6,7 +6,7 @@ public class AncientDebrisLargePopulator extends AncientDebrisSmallPopulator {
 
     @Override
     public int getClusterCount() {
-        return 2;
+        return 1;
     }
 
     @Override
@@ -15,8 +15,18 @@ public class AncientDebrisLargePopulator extends AncientDebrisSmallPopulator {
     }
 
     @Override
+    public int getMinHeight() {
+        return 8;
+    }
+
+    @Override
     public int getMaxHeight() {
-        return 23;
+        return 24;
+    }
+
+    @Override
+    public ConcentrationType getConcentration() {
+        return ConcentrationType.TRIANGLE;
     }
 
     @Override

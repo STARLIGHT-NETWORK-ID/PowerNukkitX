@@ -6835,19 +6835,35 @@ public abstract class Entity extends Location implements Metadatable, EntityID {
     }
 
     public double getLookingAngleAt(Vector3 location) {
-        double anglePosition = Math.abs(Math.toDegrees(Math.atan2(location.x - this.x, location.z - this.z)));
-        double angleVector = Math.abs(Math.toDegrees(Math.atan2(this.getDirectionVector().x, this.getDirectionVector().z)));
-        return Math.abs(anglePosition - angleVector);
+        double dx = location.x - this.x;
+        double dz = location.z - this.z;
+        if (dx * dx + dz * dz < 1.0e-12) {
+            return 0.0;
+        }
+        Vector3 dir = this.getDirectionVector();
+        double anglePosition = Math.toDegrees(Math.atan2(dx, dz));
+        double angleVector = Math.toDegrees(Math.atan2(dir.x, dir.z));
+        double diff = Math.abs(anglePosition - angleVector) % 360.0;
+        return diff > 180.0 ? 360.0 - diff : diff;
     }
 
     public double getLookingAngleAtPitch(Vector3 location) {
-        double anglePosition = Math.abs(Math.toDegrees(Math.atan2(location.y - (this.y + getEyeHeight()), 0)));
-        double angleVector = Math.abs(getPitch());
-        return Math.abs(Math.abs(anglePosition - angleVector) - 90);
+        double dx = location.x - this.x;
+        double dy = location.y - (this.y + getEyeHeight());
+        double dz = location.z - this.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        if (horiz < 1.0e-6 && Math.abs(dy) < 1.0e-6) {
+            return 0.0;
+        }
+        double targetPitch = -Math.toDegrees(Math.atan2(dy, horiz));
+        return Math.abs(targetPitch - this.getPitch());
     }
 
     public boolean isLookingAt(Vector3 location, double tolerance, boolean checkRaycast) {
-        return getLookingAngleAt(location) <= tolerance && getLookingAngleAtPitch(location) <= tolerance && (!checkRaycast || getLevel().raycastBlocks(location, this.add(0, getEyeHeight(), 0)).isEmpty());
+        return getLookingAngleAt(location) <= tolerance
+                && getLookingAngleAtPitch(location) <= tolerance
+                && (!checkRaycast || getLevel().raycastBlocks(this.add(0, getEyeHeight(), 0), location).stream()
+                        .noneMatch(block -> getLevel().blocksBlockSight(block, false, false)));
     }
 
     private boolean validateAndSetIntProperty(String identifier, int value) {

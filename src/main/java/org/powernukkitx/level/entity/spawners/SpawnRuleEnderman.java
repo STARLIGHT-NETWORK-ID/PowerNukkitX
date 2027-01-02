@@ -10,10 +10,10 @@ public class SpawnRuleEnderman extends MultiSpawnRule {
         super(new Condition[]{
                 new ConditionInAir(),
                 new ConditionSpawnOnGround(),
-                new ConditionBiomeFilter(BiomeTags.THE_END),
                 new ConditionPopulationControl(ConditionPopulationControl.Category.MONSTER)
         },
                 new SpawnRuleEndermanOverworld(),
+                new SpawnRuleEndermanWarpedForest(),
                 new SpawnRuleEndermanNether(),
                 new SpawnRuleEndermanEnd()
         );
@@ -30,13 +30,23 @@ public class SpawnRuleEnderman extends MultiSpawnRule {
         }
     }
 
+    private static class SpawnRuleEndermanWarpedForest extends SpawnRule {
+
+        public SpawnRuleEndermanWarpedForest() {
+            super(Entity.ENDERMAN, 4, 4, 100,
+                    new ConditionDifficultyFilter(),
+                    new ConditionBiomeFilter(BiomeTags.WARPED_FOREST),
+                    new ConditionDensityLimit(Entity.ENDERMAN, 4, 48));
+        }
+    }
+
     private static class SpawnRuleEndermanNether extends SpawnRule {
 
         public SpawnRuleEndermanNether() {
             super(Entity.ENDERMAN, 1, 1, 6,
                     new ConditionDifficultyFilter(),
                     new ConditionBiomeFilter(BiomeTags.SPAWN_ENDERMEN),
-                    new ConditionDensityLimit(Entity.ENDERMAN, 1));
+                    new ConditionDensityLimit(Entity.ENDERMAN, 2, 48));
         }
     }
 

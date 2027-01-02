@@ -6,12 +6,12 @@ public class DiamondOreBuriedGenerationFeature extends DiamondOreGenerationFeatu
 
     @Override
     public int getClusterCount() {
-        return 8;
+        return 4;
     }
 
     @Override
     public int getClusterSize() {
-        return 4;
+        return 8;
     }
 
     @Override

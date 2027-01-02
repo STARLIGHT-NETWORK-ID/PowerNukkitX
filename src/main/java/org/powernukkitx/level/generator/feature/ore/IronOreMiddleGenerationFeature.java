@@ -13,7 +13,7 @@ public class IronOreMiddleGenerationFeature extends IronOreUpperGenerationFeatur
 
     @Override
     public int getClusterSize() {
-        return 10;
+        return 9;
     }
 
     @Override

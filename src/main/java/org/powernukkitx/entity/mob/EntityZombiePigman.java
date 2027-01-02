@@ -2,6 +2,7 @@ package org.powernukkitx.entity.mob;
 
 import org.powernukkitx.Player;
 import org.powernukkitx.block.BlockTurtleEgg;
+import org.powernukkitx.entity.Entity;
 import org.powernukkitx.entity.EntitySmite;
 import org.powernukkitx.entity.EntityWalkable;
 import org.powernukkitx.entity.ai.EntityAI;
@@ -20,12 +21,11 @@ import org.powernukkitx.entity.ai.executor.PlaySoundExecutor;
 import org.powernukkitx.entity.ai.memory.CoreMemoryTypes;
 import org.powernukkitx.entity.ai.route.finder.impl.SimpleFlatAStarRouteFinder;
 import org.powernukkitx.entity.ai.route.posevaluator.WalkingPosEvaluator;
-import org.powernukkitx.entity.ai.sensor.ISensor;
 import org.powernukkitx.entity.ai.sensor.MemorizedBlockSensor;
-import org.powernukkitx.entity.ai.sensor.NearestEntitySensor;
-import org.powernukkitx.entity.ai.sensor.NearestPlayerSensor;
 import org.powernukkitx.entity.components.HealthComponent;
 import org.powernukkitx.entity.components.MovementComponent;
+import org.powernukkitx.entity.projectile.EntityProjectile;
+import org.powernukkitx.event.entity.EntityDamageByEntityEvent;
 import org.powernukkitx.event.entity.EntityDamageEvent;
 import org.powernukkitx.item.Item;
 import org.powernukkitx.item.ItemID;
@@ -41,11 +41,15 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * @author PikyCZ, Buddelbubi
  */
 public class EntityZombiePigman extends EntityMob implements EntityWalkable, EntitySmite { //Mojang seems to have kept the old name?
+    private static final double PACK_AGGRO_RADIUS_SQ = 32.0 * 32.0;
+    private int angerTicks = 0;
+
     @Override
     @NotNull
     public String getIdentifier() {
@@ -60,6 +64,8 @@ public class EntityZombiePigman extends EntityMob implements EntityWalkable, Ent
 
     @Override
     public IBehaviorGroup requireBehaviorGroup() {
+        float chaseSpeed = isBaby() ? 0.30f : 0.27f;
+        float roamSpeed = isBaby() ? 0.22f : 0.18f;
         return EntityAI.of(this)
                 .coreBehavior(new NearestBlockIncementExecutor())
                         .when(entity -> !getMemoryStorage().isEmpty(CoreMemoryTypes.NEAREST_BLOCK) && getMemoryStorage().get(CoreMemoryTypes.NEAREST_BLOCK) instanceof BlockTurtleEgg)
@@ -68,23 +74,38 @@ public class EntityZombiePigman extends EntityMob implements EntityWalkable, Ent
                 .behavior(new JumpExecutor())
                         .when(all(entity -> !getMemoryStorage().isEmpty(CoreMemoryTypes.NEAREST_BLOCK), entity -> entity.getCollisionBlocks().stream().anyMatch(block -> block instanceof BlockTurtleEgg)))
                         .period(10)
-                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.NEAREST_BLOCK, 0.3f, true))
+                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.NEAREST_BLOCK, roamSpeed, true))
                         .when(new MemoryCheckNotEmptyEvaluator(CoreMemoryTypes.NEAREST_BLOCK))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.3f, 40, true, 30))
-                        .when(new EntityCheckEvaluator(CoreMemoryTypes.ATTACK_TARGET))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_GOLEM, 0.3f, 40, true, 30))
-                        .when(new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_GOLEM))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_PLAYER, 0.3f, 40, false, 30))
-                        .when(new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_PLAYER))
-                .behavior(new FlatRandomRoamExecutor(0.3f, 12, 100, false, -1, true, 10))
+                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, chaseSpeed, 40, true, 30))
+                        .when(all(
+                                new EntityCheckEvaluator(CoreMemoryTypes.ATTACK_TARGET),
+                                entity -> angerTicks > 0
+                        ))
+                .behavior(new FlatRandomRoamExecutor(roamSpeed, 12, 100, false, -1, true, 10))
                 .sensors(
-                        new NearestPlayerSensor(40, 0, 0),
-                        new NearestEntitySensor(EntityGolem.class, CoreMemoryTypes.NEAREST_GOLEM, 42, 0, ISensor.DEFAULT_TARGETING_PERIOD),
                         new MemorizedBlockSensor(11, 5, 20)
                 )
                 .controllers(new WalkController(), new LookController(true, true))
                 .routeFinder(new SimpleFlatAStarRouteFinder(new WalkingPosEvaluator(), this))
                 .build();
+    }
+
+    public void becomeAngryAt(Entity attacker) {
+        if (attacker == null || attacker == this || !attacker.isAlive() || attacker instanceof EntityZombiePigman) {
+            return;
+        }
+        if (attacker instanceof Player p && (!p.isOnline() || (!p.isSurvival() && !p.isAdventure()))) {
+            return;
+        }
+        boolean wasAngry = this.angerTicks > 0;
+        this.angerTicks = ThreadLocalRandom.current().nextInt(400, 801);
+        getMemoryStorage().put(CoreMemoryTypes.ATTACK_TARGET, attacker);
+        if (!getDataFlag(ActorFlags.ANGRY)) {
+            setDataFlag(ActorFlags.ANGRY, true);
+        }
+        if (!wasAngry && this.level != null) {
+            this.level.addSound(this, Sound.MOB_ZOMBIEPIG_ZPIGANGRY);
+        }
     }
 
     @Override
@@ -156,6 +177,19 @@ public class EntityZombiePigman extends EntityMob implements EntityWalkable, Ent
     @Override
     public boolean onUpdate(int currentTick) {
         burn(this);
+        if (angerTicks > 0) {
+            angerTicks--;
+            Entity target = getMemoryStorage().get(CoreMemoryTypes.ATTACK_TARGET);
+            boolean invalidTarget = target == null || !target.isAlive() || target.isClosed()
+                    || (target instanceof Player p && (!p.isOnline() || (!p.isSurvival() && !p.isAdventure())));
+            if (angerTicks <= 0 || invalidTarget) {
+                angerTicks = 0;
+                getMemoryStorage().clear(CoreMemoryTypes.ATTACK_TARGET);
+                if (getDataFlag(ActorFlags.ANGRY)) {
+                    setDataFlag(ActorFlags.ANGRY, false);
+                }
+            }
+        }
         if (currentTick % 20 == 0) {
             EntityZombie.pickupItems(this);
         }
@@ -206,6 +240,26 @@ public class EntityZombiePigman extends EntityMob implements EntityWalkable, Ent
         if (source.getCause() == EntityDamageEvent.DamageCause.DROWNING) {
             return false;
         }
-        return super.attack(source);
+        boolean result = super.attack(source);
+        if (result && source instanceof EntityDamageByEntityEvent ev) {
+            Entity attacker = ev.getDamager();
+            if (attacker instanceof EntityProjectile proj && proj.shootingEntity != null) {
+                attacker = proj.shootingEntity;
+            }
+            if (attacker != null && attacker != this && !(attacker instanceof EntityZombiePigman)) {
+                becomeAngryAt(attacker);
+                if (this.level != null) {
+                    for (Entity nearby : this.level.getEntities()) {
+                        if (nearby instanceof EntityZombiePigman other && other != this
+                                && other.isAlive() && other.distanceSquared(this) <= PACK_AGGRO_RADIUS_SQ) {
+                            other.becomeAngryAt(attacker);
+                        }
+                    }
+                }
+            } else {
+                getMemoryStorage().clear(CoreMemoryTypes.ATTACK_TARGET);
+            }
+        }
+        return result;
     }
 }

@@ -67,7 +67,7 @@ public class EntityCreeper extends EntityMob implements EntityWalkable, EntityIn
     @Override
     public IBehaviorGroup requireBehaviorGroup() {
         return EntityAI.of(this)
-                .behavior(new FleeFromTargetExecutor(CoreMemoryTypes.NEAREST_SHARED_ENTITY, 0.3f, true, 4))
+                .behavior(new FleeFromTargetExecutor(CoreMemoryTypes.NEAREST_SHARED_ENTITY, 0.24f, true, 4))
                         .when(new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_SHARED_ENTITY))
                 .behavior(new EntityExplosionExecutor(30, 3, CoreMemoryTypes.SHOULD_EXPLODE))
                         .when(all(
@@ -84,12 +84,12 @@ public class EntityCreeper extends EntityMob implements EntityWalkable, EntityIn
                                         )
                                 )
                         ))
-                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.3f, true, 16f, 3f, true))
+                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.20f, true, 16f, 3f, true))
                         .when(all(
                                 new EntityCheckEvaluator(CoreMemoryTypes.ATTACK_TARGET),
                                 entity -> !entity.getMemoryStorage().notEmpty(CoreMemoryTypes.ATTACK_TARGET) || !(entity.getMemoryStorage().get(CoreMemoryTypes.ATTACK_TARGET) instanceof Player player) || player.isSurvival()
                         ))
-                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.NEAREST_PLAYER, 0.3f, true, 16f, 3f))
+                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.NEAREST_PLAYER, 0.20f, true, 16f, 3f))
                         .when(all(
                                 new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_PLAYER),
                                 entity -> {
@@ -98,7 +98,7 @@ public class EntityCreeper extends EntityMob implements EntityWalkable, EntityIn
                                     return player.isSurvival();
                                 }
                         ))
-                .behavior(new FlatRandomRoamExecutor(0.3f, 12, 100, false, -1, true, 10))
+                .behavior(new FlatRandomRoamExecutor(0.16f, 12, 100, false, -1, true, 10))
                 .sensors(new NearestPlayerSensor(16, 0, 20),
                         new NearestEntitySensor(EntityCat.class, CoreMemoryTypes.NEAREST_SHARED_ENTITY, 42, 0, ISensor.DEFAULT_TARGETING_PERIOD),
                         new NearestEntitySensor(EntityOcelot.class, CoreMemoryTypes.NEAREST_SHARED_ENTITY, 42, 0, ISensor.DEFAULT_TARGETING_PERIOD),

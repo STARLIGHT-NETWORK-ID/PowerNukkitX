@@ -28,7 +28,7 @@ public class IronOreUpperGenerationFeature extends OreGeneratorFeature {
 
     @Override
     public int getClusterSize() {
-        return 10;
+        return 9;
     }
 
     @Override

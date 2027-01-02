@@ -11,7 +11,7 @@ import org.powernukkitx.level.generator.densityfunction.DensityCommon;
 import org.powernukkitx.level.generator.densityfunction.DensityFunction;
 import org.powernukkitx.level.generator.holder.NetherObjectHolder;
 import org.powernukkitx.math.NukkitMath;
-import org.powernukkitx.utils.random.NukkitRandom;
+import org.powernukkitx.utils.random.Xoroshiro128;
 
 public class NetherTerrainStage extends GenerateStage {
 
@@ -31,7 +31,7 @@ public class NetherTerrainStage extends GenerateStage {
     private final static BlockState CRIMSON_NYLIUM = BlockCrimsonNylium.PROPERTIES.getDefaultState();
     private final static BlockState LAVA = BlockLava.PROPERTIES.getDefaultState();
 
-    private final ThreadLocal<NukkitRandom> random = ThreadLocal.withInitial(NukkitRandom::new);
+    private final ThreadLocal<Xoroshiro128> random = ThreadLocal.withInitial(Xoroshiro128::new);
 
     @Override
     public void apply(ChunkGenerateContext context) {
@@ -41,10 +41,14 @@ public class NetherTerrainStage extends GenerateStage {
         final int baseX = chunkX << 4;
         final int baseZ = chunkZ << 4;
         final Level level = chunk.getLevel();
-        final NukkitRandom random = this.random.get();
+        final Xoroshiro128 random = this.random.get();
         random.setSeed(level.getSeed() ^ Level.chunkHash(chunkX, chunkZ));
         final NetherObjectHolder.TerrainHolder noises = ((NetherObjectHolder) level.getGeneratorObjectHolder()).getTerrainHolder();
         final DensityFunction densityFunction = noises.getDensityFunction();
+        final var chasmNoise = noises.getChasmNoise();
+        final var caveCheeseNoise = noises.getCaveCheeseNoise();
+        final var caveSpaghettiA = noises.getCaveSpaghettiA();
+        final var caveSpaghettiB = noises.getCaveSpaghettiB();
         final DensityCommon.ChunkCache chunkCache = DensityCommon.chunkCache(chunk);
         chunkCache.clear();
         final DensityCommon.CellFunctionContext functionContext = new DensityCommon.CellFunctionContext(chunkCache);
@@ -64,12 +68,48 @@ public class NetherTerrainStage extends GenerateStage {
                                 for (int localZ = 0; localZ < 4; localZ++) {
                                     final int z = cellZ + localZ;
                                     final int worldZ = baseZ + z;
+                                    final double chasmColumn = Math.abs(chasmNoise.getValue(worldX * 0.75, 0.0, worldZ * 0.75));
+                                    final boolean inChasmCorridor = chasmColumn < 0.095;
                                     for (int localY = 7; localY >= 0; localY--) {
                                         final int y = cellY + localY;
                                         if (y < minDensityY || y > maxDensityY) {
                                             continue;
                                         }
-                                        if (densityFunction.compute(functionContext.set(worldX, y, worldZ)) > 0) {
+                                        double d = densityFunction.compute(functionContext.set(worldX, y, worldZ));
+                                        boolean solid = d > 0.0;
+
+                                        // Carve steep vertical chasms & deep ravines toward the lava sea (Y=31)
+                                        // plus 3D winding Nether cave tunnels while protecting bedrock roof/floor.
+                                        if (solid && y >= 10 && y <= 118) {
+                                            boolean carved = false;
+                                            if (inChasmCorridor && y >= 18 && y <= 108) {
+                                                // Slightly warp chasm walls with height so cliffs feel craggy and steep, not planar.
+                                                double warpedChasm = Math.abs(chasmNoise.getValue(worldX * 0.75, y * 0.12, worldZ * 0.75));
+                                                double depthFactor = (y <= 36) ? 0.075 : (y <= 92 ? 0.068 : 0.045);
+                                                if (warpedChasm < depthFactor) {
+                                                    carved = true;
+                                                }
+                                            }
+                                            if (!carved && y >= 14 && y <= 114) {
+                                                // 3D Nether spaghetti tunnels (two orthogonal Perlin ridges intersecting near 0)
+                                                double sa = caveSpaghettiA.getValue(worldX * 1.35, y * 1.9, worldZ * 1.35);
+                                                double sb = caveSpaghettiB.getValue(worldX * 1.35 + 127.0, y * 1.9, worldZ * 1.35 - 83.0);
+                                                if (sa * sa + sb * sb < 0.011) {
+                                                    carved = true;
+                                                } else if (y >= 24 && y <= 104) {
+                                                    // Dramatic multi-level Nether caverns & steep cliff overhangs
+                                                    double cheese = caveCheeseNoise.getValue(worldX * 0.9, y * 1.35, worldZ * 0.9);
+                                                    if (cheese > 0.62) {
+                                                        carved = true;
+                                                    }
+                                                }
+                                            }
+                                            if (carved) {
+                                                solid = false;
+                                            }
+                                        }
+
+                                        if (solid) {
                                             unsafeChunk.setBlockState(x, y, z, NETHERRACK, 0);
                                         } else if (y <= LAVA_LEVEL) {
                                             unsafeChunk.setBlockState(x, y, z, LAVA, 0);

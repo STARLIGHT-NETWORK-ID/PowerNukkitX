@@ -27,6 +27,10 @@ public class NetherObjectHolder extends RandomizedObjectHolder {
         private NormalNoise soulsandNoise;
         private NormalNoise netherStateNoise;
         private NormalNoise netherwartNoise;
+        private NormalNoise chasmNoise;
+        private NormalNoise caveCheeseNoise;
+        private NormalNoise caveSpaghettiA;
+        private NormalNoise caveSpaghettiB;
         private DensityFunction base3dNoise;
         private DensityFunction densityFunction;
 
@@ -37,6 +41,11 @@ public class NetherObjectHolder extends RandomizedObjectHolder {
             this.soulsandNoise = new NormalNoise(getRandomSourceProvider().identical(), -8, new float[]{1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.013333333333333334f});
             this.netherStateNoise = new NormalNoise(getRandomSourceProvider().identical(), -4, new float[]{1.0f});
             this.netherwartNoise = new NormalNoise(getRandomSourceProvider().identical(), -3, new float[]{1.0f, 0.0f, 0.0f, 0.9f});
+            RandomSourceProvider carverRand = getRandomSourceProvider().fork();
+            this.chasmNoise = new NormalNoise(carverRand.fork(), -7, new float[]{1.0f, 0.5f, 0.25f});
+            this.caveCheeseNoise = new NormalNoise(carverRand.fork(), -6, new float[]{1.0f, 0.5f, 0.25f});
+            this.caveSpaghettiA = new NormalNoise(carverRand.fork(), -5, new float[]{1.0f, 0.5f});
+            this.caveSpaghettiB = new NormalNoise(carverRand.fork(), -5, new float[]{1.0f, 0.5f});
             this.base3dNoise = DensityBase3dNoise.nether(getRandomSourceProvider().identical());
             this.densityFunction = DensityNether.finalDensity(this.base3dNoise);
         }

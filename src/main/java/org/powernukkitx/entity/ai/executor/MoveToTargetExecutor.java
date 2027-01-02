@@ -77,7 +77,7 @@ public class MoveToTargetExecutor implements EntityControl, IBehaviorExecutor {
         if (updateRouteImmediatelyWhenTargetChange) {
             var floor = target.floor();
 
-            if (oldTarget == null || oldTarget.equals(floor))
+            if (oldTarget == null || !oldTarget.equals(floor))
                 entity.getBehaviorGroup().setForceUpdateRoute(true);
 
             oldTarget = floor;

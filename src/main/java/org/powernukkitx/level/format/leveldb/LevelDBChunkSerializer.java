@@ -577,6 +577,9 @@ public class LevelDBChunkSerializer {
         }
     }
 
+    private static final int MAX_PERSISTED_BLOCK_TICKS = 4096;
+    private static final int MAX_BLOCK_TICK_BYTES = 512 * 1024;
+
     private void serializeBlockTicks(WriteBatch writeBatch, UnsafeChunk unsafe) {
         Chunk chunk = unsafe.getChunk();
         var scheduled = chunk.getBlockUpdateScheduler();
@@ -586,8 +589,15 @@ public class LevelDBChunkSerializer {
                     chunk.getX(), chunk.getZ(), chunk.getProvider().getDimensionData()
             );
             ListTag<CompoundTag> tickList = new ListTag<>();
+            Set<LoadedTickKey> seen = new HashSet<>();
 
-            int count = scheduled.forEachPending((x, y, z, blockState, targetTick) -> {
+            scheduled.forEachPending((x, y, z, blockState, targetTick) -> {
+                if (tickList.size() >= MAX_PERSISTED_BLOCK_TICKS) {
+                    return;
+                }
+                if (!seen.add(new LoadedTickKey(x, y, z, targetTick, blockState.getIdentifier()))) {
+                    return;
+                }
                 CompoundTag persistedState = CompoundTag.fromNetwork(blockState.getBlockStateTag());
                 tickList.add(new CompoundTag()
                         .putCompound("blockState", persistedState)
@@ -597,7 +607,7 @@ public class LevelDBChunkSerializer {
                         .putInt("z", z));
             });
 
-            if (count == 0) {
+            if (tickList.size() == 0) {
                 writeBatch.delete(key);
             } else {
                 CompoundTag pendingTicks = new CompoundTag()
@@ -615,8 +625,15 @@ public class LevelDBChunkSerializer {
                     chunk.getX(), chunk.getZ(), chunk.getProvider().getDimensionData()
             );
             ListTag<CompoundTag> tickList = new ListTag<>();
+            Set<LoadedTickKey> seen = new HashSet<>();
 
-            int count = random.forEachPending((x, y, z, blockState, targetTick) -> {
+            random.forEachPending((x, y, z, blockState, targetTick) -> {
+                if (tickList.size() >= MAX_PERSISTED_BLOCK_TICKS) {
+                    return;
+                }
+                if (!seen.add(new LoadedTickKey(x, y, z, targetTick, blockState.getIdentifier()))) {
+                    return;
+                }
                 CompoundTag persistedState = CompoundTag.fromNetwork(blockState.getBlockStateTag());
                 tickList.add(new CompoundTag()
                         .putCompound("blockState", persistedState)
@@ -626,7 +643,7 @@ public class LevelDBChunkSerializer {
                         .putInt("z", z));
             });
 
-            if (count == 0) {
+            if (tickList.size() == 0) {
                 writeBatch.delete(key);
             } else {
                 CompoundTag randomTicks = new CompoundTag()
@@ -652,81 +669,105 @@ public class LevelDBChunkSerializer {
 
         byte[] pendingTicksBytes = db.get(LevelDBKeyUtil.PENDING_TICKS.getKey(chunkX, chunkZ, dimensionData));
         if (pendingTicksBytes != null) {
-            CompoundTag pendingTicks = readLittleEndianCompound(pendingTicksBytes);
-            long persistedCurrentTick = pendingTicks.getInt("currentTick");
-            ListTag<CompoundTag> tickList = pendingTicks.getList("tickList", CompoundTag.class);
             var scheduler = chunk.getBlockUpdateScheduler();
-            // Only deduplicate tick lists exceeding 2,000 entries; preserve duplicates in smaller lists.
-            Set<LoadedTickKey> seen = tickList.size() >= 2001 ? new HashSet<>() : null;
-            boolean deduplicated = false;
-
-            for (CompoundTag tag : tickList.getAll()) {
-                BlockState blockState = resolveScheduledBlockState(tag.getCompound("blockState"));
-                if (blockState == null) {
-                    continue;
-                }
-
-                int x = tag.getInt("x");
-                int y = tag.getInt("y");
-                int z = tag.getInt("z");
-                long persistedTime = tag.getLong("time");
-
-                if (seen != null && !seen.add(new LoadedTickKey(x, y, z, persistedTime, blockState.getIdentifier()))) {
-                    deduplicated = true;
-                    continue;
-                }
-
-                long delay = Math.max(1L, persistedTime - persistedCurrentTick);
-                Block block = Block.get(blockState, level, x, y, z, 0);
-                scheduler.addLoaded(block, x, y, z, level.getCurrentTick() + delay, 0, true);
-            }
-
-            if (deduplicated) {
+            if (pendingTicksBytes.length > MAX_BLOCK_TICK_BYTES) {
+                log.warn("Skipping oversized PENDING_TICKS ({} bytes) in chunk [{},{}] of level '{}' to prevent OOM; purging corrupt ticks",
+                        pendingTicksBytes.length, chunkX, chunkZ, level != null ? level.getName() : "unknown");
                 scheduler.markLoadedChanges();
+            } else {
+                CompoundTag pendingTicks = readLittleEndianCompound(pendingTicksBytes);
+                long persistedCurrentTick = pendingTicks.getInt("currentTick");
+                ListTag<CompoundTag> tickList = pendingTicks.getList("tickList", CompoundTag.class);
+                // Only deduplicate tick lists exceeding 2,000 entries; preserve duplicates in smaller lists.
+                Set<LoadedTickKey> seen = tickList.size() >= 2001 ? new HashSet<>() : null;
+                boolean modified = false;
+                int loaded = 0;
+
+                for (CompoundTag tag : tickList.getAll()) {
+                    if (loaded >= MAX_PERSISTED_BLOCK_TICKS) {
+                        modified = true;
+                        break;
+                    }
+                    BlockState blockState = resolveScheduledBlockState(tag.getCompound("blockState"));
+                    if (blockState == null) {
+                        continue;
+                    }
+
+                    int x = tag.getInt("x");
+                    int y = tag.getInt("y");
+                    int z = tag.getInt("z");
+                    long persistedTime = tag.getLong("time");
+
+                    if (seen != null && !seen.add(new LoadedTickKey(x, y, z, persistedTime, blockState.getIdentifier()))) {
+                        modified = true;
+                        continue;
+                    }
+
+                    long delay = Math.max(1L, persistedTime - persistedCurrentTick);
+                    Block block = Block.get(blockState, level, x, y, z, 0);
+                    scheduler.addLoaded(block, x, y, z, level.getCurrentTick() + delay, 0, true);
+                    loaded++;
+                }
+
+                if (modified) {
+                    scheduler.markLoadedChanges();
+                }
             }
         }
 
         byte[] randomTicksBytes = db.get(LevelDBKeyUtil.RANDOM_TICKS.getKey(chunkX, chunkZ, dimensionData));
         if (randomTicksBytes != null) {
-            CompoundTag randomTicks = readLittleEndianCompound(randomTicksBytes);
-            long persistedCurrentTick = randomTicks.getInt("currentTick");
-            ListTag<CompoundTag> tickList = randomTicks.getList("tickList", CompoundTag.class);
             var scheduler = chunk.getRandomBlockUpdateScheduler();
-            scheduler.setLastTick(persistedCurrentTick);
-            // Only deduplicate tick lists exceeding 2,000 entries; preserve duplicates in smaller lists.
-            Set<LoadedTickKey> seen = tickList.size() >= 2001 ? new HashSet<>() : null;
-            boolean deduplicated = false;
-
-            for (CompoundTag tag : tickList.getAll()) {
-                BlockState blockState = resolveScheduledBlockState(tag.getCompound("blockState"));
-                if (blockState == null) {
-                    continue;
-                }
-
-                int x = tag.getInt("x");
-                int y = tag.getInt("y");
-                int z = tag.getInt("z");
-                long persistedTime = tag.getLong("time");
-
-                if (seen != null && !seen.add(new LoadedTickKey(x, y, z, persistedTime, blockState.getIdentifier()))) {
-                    deduplicated = true;
-                    continue;
-                }
-
-                Block block = Block.get(blockState, level, x, y, z, 0);
-                scheduler.addLoaded(
-                        block,
-                        x,
-                        y,
-                        z,
-                        Math.max(persistedTime, persistedCurrentTick + 1),
-                        0,
-                        true
-                );
-            }
-
-            if (deduplicated) {
+            if (randomTicksBytes.length > MAX_BLOCK_TICK_BYTES) {
+                log.warn("Skipping oversized RANDOM_TICKS ({} bytes) in chunk [{},{}] of level '{}' to prevent OOM; purging corrupt ticks",
+                        randomTicksBytes.length, chunkX, chunkZ, level != null ? level.getName() : "unknown");
                 scheduler.markLoadedChanges();
+            } else {
+                CompoundTag randomTicks = readLittleEndianCompound(randomTicksBytes);
+                long persistedCurrentTick = randomTicks.getInt("currentTick");
+                ListTag<CompoundTag> tickList = randomTicks.getList("tickList", CompoundTag.class);
+                scheduler.setLastTick(persistedCurrentTick);
+                // Only deduplicate tick lists exceeding 2,000 entries; preserve duplicates in smaller lists.
+                Set<LoadedTickKey> seen = tickList.size() >= 2001 ? new HashSet<>() : null;
+                boolean modified = false;
+                int loaded = 0;
+
+                for (CompoundTag tag : tickList.getAll()) {
+                    if (loaded >= MAX_PERSISTED_BLOCK_TICKS) {
+                        modified = true;
+                        break;
+                    }
+                    BlockState blockState = resolveScheduledBlockState(tag.getCompound("blockState"));
+                    if (blockState == null) {
+                        continue;
+                    }
+
+                    int x = tag.getInt("x");
+                    int y = tag.getInt("y");
+                    int z = tag.getInt("z");
+                    long persistedTime = tag.getLong("time");
+
+                    if (seen != null && !seen.add(new LoadedTickKey(x, y, z, persistedTime, blockState.getIdentifier()))) {
+                        modified = true;
+                        continue;
+                    }
+
+                    Block block = Block.get(blockState, level, x, y, z, 0);
+                    scheduler.addLoaded(
+                            block,
+                            x,
+                            y,
+                            z,
+                            Math.max(persistedTime, persistedCurrentTick + 1),
+                            0,
+                            true
+                    );
+                    loaded++;
+                }
+
+                if (modified) {
+                    scheduler.markLoadedChanges();
+                }
             }
         }
     }

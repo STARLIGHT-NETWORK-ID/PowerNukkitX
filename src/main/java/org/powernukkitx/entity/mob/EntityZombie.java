@@ -66,6 +66,8 @@ public class EntityZombie extends EntityMob implements EntityWalkable, EntitySmi
 
     @Override
     public IBehaviorGroup requireBehaviorGroup() {
+        float chaseSpeed = isBaby() ? 0.27f : 0.18f;
+        float roamSpeed = isBaby() ? 0.22f : 0.16f;
         return EntityAI.of(this)
                 .coreBehavior(new NearestBlockIncementExecutor())
                         .when(entity -> !getMemoryStorage().isEmpty(CoreMemoryTypes.NEAREST_BLOCK) && getMemoryStorage().get(CoreMemoryTypes.NEAREST_BLOCK) instanceof BlockTurtleEgg)
@@ -74,15 +76,15 @@ public class EntityZombie extends EntityMob implements EntityWalkable, EntitySmi
                 .behavior(new JumpExecutor())
                         .when(all(entity -> !getMemoryStorage().isEmpty(CoreMemoryTypes.NEAREST_BLOCK), entity -> entity.getCollisionBlocks().stream().anyMatch(block -> block instanceof BlockTurtleEgg)))
                         .period(10)
-                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.NEAREST_BLOCK, 0.3f, true))
+                .behavior(new MoveToTargetExecutor(CoreMemoryTypes.NEAREST_BLOCK, chaseSpeed, true))
                         .when(new MemoryCheckNotEmptyEvaluator(CoreMemoryTypes.NEAREST_BLOCK))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, 0.3f, 40, true, 30))
+                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.ATTACK_TARGET, chaseSpeed, 40, true, 30))
                         .when(new EntityCheckEvaluator(CoreMemoryTypes.ATTACK_TARGET))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_PLAYER, 0.3f, 40, false, 30))
+                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_PLAYER, chaseSpeed, 40, false, 30))
                         .when(new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_PLAYER))
-                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_SUITABLE_ATTACK_TARGET, 0.3f, 40, true, 30))
+                .behavior(new MeleeAttackExecutor(CoreMemoryTypes.NEAREST_SUITABLE_ATTACK_TARGET, chaseSpeed, 40, true, 30))
                         .when(new EntityCheckEvaluator(CoreMemoryTypes.NEAREST_SUITABLE_ATTACK_TARGET))
-                .behavior(new FlatRandomRoamExecutor(0.3f, 12, 100, false, -1, true, 10))
+                .behavior(new FlatRandomRoamExecutor(roamSpeed, 12, 100, false, -1, true, 10))
                 .sensors(
                         new AttackSensor(),
                         new NearestPlayerSensor(40, 0, 0),

@@ -1,5 +1,6 @@
 package org.powernukkitx.entity.mob;
 
+import org.cloudburstmc.protocol.bedrock.data.actor.ActorFlags;
 import org.powernukkitx.entity.Entity;
 import org.powernukkitx.entity.EntityCanAttack;
 import org.powernukkitx.entity.EntityIntelligent;
@@ -29,6 +30,9 @@ public abstract class EntityGolem extends EntityIntelligent implements EntityWal
     public boolean attackTarget(Entity entity) {
         if (entity instanceof EntityGolem) return false;
         if (entity instanceof EntityAllay) return false;
+        if (entity instanceof EntityCreeper) return false;
+        if (entity instanceof EntityGhast) return false;
+        if (entity instanceof EntityZombiePigman && !entity.getDataFlag(ActorFlags.ANGRY)) return false;
         return entity instanceof EntityMob;
     }
 }
